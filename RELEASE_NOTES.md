@@ -62,6 +62,7 @@ but other contemporaneous versions may also work.
 - (visualizer) CSMA receptions are no longer counted twice by PyViz.
 - (wifi) Fixed the Channel Center Frequency Segment 1 (CCFS1) subfield in the VHT Operation element when the operating channel is 80+80 MHz.
 - (wifi) Fixed the Channel Center Frequency Segment 1 (CCFS1) subfield in the HE 6 GHz Operation Information field when the operating channel is 80+80 MHz.
+- (examples) Fixed incorrect channel settings when 80+80 MHz is used in the `wifi-vht-network` and `wifi-he-network` examples.
 
 ## Release 3.49
 
