@@ -60,6 +60,7 @@ but other contemporaneous versions may also work.
 - (visualizer) PyViz simulations no longer slow down over time: stepping now goes through `Simulator::Run()`, which stops `Time` from tracking every `Time` object.
 - (visualizer) Restarting a PyViz simulation no longer aborts when the scenario uses `Names`, and no longer frees objects the scenario created from Python.
 - (visualizer) CSMA receptions are no longer counted twice by PyViz.
+- (wifi) Fixed the Channel Center Frequency Segment 1 (CCFS1) subfield in the VHT Operation element when the operating channel is 80+80 MHz.
 
 ## Release 3.49
 

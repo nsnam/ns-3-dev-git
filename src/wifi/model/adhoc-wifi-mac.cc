@@ -689,6 +689,8 @@ AdhocWifiMac::GetVhtOperation() const
     // For 160 MHz BSS bandwidth and the Channel Width subfield equal to 1,
     // indicates the channel center frequency index of the 80 MHz channel
     // segment that contains the primary channel.
+    // For 80+80 MHz BSS bandwidth and the Channel Width subfield equal to 1 or 3,
+    // indicates the channel center frequency index for the primary 80 MHz channel of the VHT BSS.
     operation.SetChannelCenterFrequencySegment0((bssBandwidth == 160)
                                                     ? GetWifiPhy()->GetPrimaryChannelNumber(80)
                                                     : GetWifiPhy()->GetChannelNumber());
@@ -696,8 +698,18 @@ AdhocWifiMac::GetVhtOperation() const
     // For a 160 MHz BSS bandwidth and the Channel Width subfield equal to 1,
     // indicates the channel center frequency index of the 160 MHz channel on
     // which the VHT BSS operates.
+    // For an 80+80 MHz BSS bandwidth and the Channel Width subfield equal to 1 or 3,
+    // indicates the channel center frequency index of the secondary 80 MHz channel of the VHT BSS.
+    const auto phy = GetWifiPhy();
+    const auto& operatingChannel = phy->GetOperatingChannel();
+    const auto is80Plus80 =
+        operatingChannel.GetWidthType() == WifiChannelWidthType::CW_80_PLUS_80MHZ;
     operation.SetChannelCenterFrequencySegment1(
-        (bssBandwidth == 160) ? GetWifiPhy()->GetChannelNumber() : 0);
+        (bssBandwidth == MHz_u{160})
+            ? is80Plus80 ? phy->GetOperatingChannel().GetSecondaryChannelNumber(MHz_u{80},
+                                                                                phy->GetStandard())
+                         : phy->GetChannelNumber()
+            : 0);
     for (uint8_t nss = 1; nss <= GetWifiPhy()->GetMaxSupportedRxSpatialStreams(); nss++)
     {
         uint8_t maxMcs =
