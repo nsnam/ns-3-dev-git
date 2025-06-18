@@ -9,8 +9,8 @@
 #ifndef TXOP_H
 #define TXOP_H
 
+#include "backoff-monitor.h"
 #include "wifi-mac-header.h"
-#include "wifi-types.h"
 
 #include "ns3/nstime.h"
 #include "ns3/object.h"
@@ -456,6 +456,13 @@ class WIFI_EXPORT Txop : public Object
     void SwapLinks(std::map<uint8_t, uint8_t> links);
 
     /**
+     * Enable or disable backoff monitoring.
+     *
+     * @param enable true/false to enable/disable backoff monitoring on all links
+     */
+    void EnableBackoffMon(bool enable);
+
+    /**
      * DCF/EDCA access parameters for all the links provided by users via this class' attributes
      * or the corresponding setter methods. For each access parameter, values are sorted in
      * increasing order of link ID. If user provides access parameters, they are used by WifiMac
@@ -527,6 +534,24 @@ class WIFI_EXPORT Txop : public Object
     void UpdateBackoffSlotsNow(uint32_t nSlots, Time backoffUpdateBound, uint8_t linkId);
 
     /**
+     * Reset the backoff counter on the given link.
+     *
+     * @param linkId the ID of the given link
+     */
+    void ResetBackoffNow(uint8_t linkId);
+
+    /**
+     * Fire the ChannelAccessStatus trace with the given parameters.
+     *
+     * @param linkId the ID of the involved link
+     * @param prevStatus previous channel access status
+     * @param currStatus current channel access status
+     */
+    void AccessStatusTrace(linkId_t linkId,
+                           WifiChannelAccessStatus prevStatus,
+                           WifiChannelAccessStatus currStatus);
+
+    /**
      * Structure holding information specific to a single link. Here, the meaning of
      * "link" is that of the 11be amendment which introduced multi-link devices. For
      * previous amendments, only one link can be created.
@@ -581,12 +606,15 @@ class WIFI_EXPORT Txop : public Object
 
     /// TracedCallback for backoff trace value typedef
     using BackoffValueTracedCallback = TracedCallback<uint32_t /* value */, uint8_t /* linkId */>;
+    /// TracedCallback for backoff status typedef
+    using BackoffStatusTracedCallback = TracedCallback<const BackoffMonitor::StatusTrace&>;
     /// TracedCallback for CW trace value typedef
     using CwValueTracedCallback = TracedCallback<uint32_t /* value */, uint8_t /* linkId */>;
     /// TracedCallback for channel access status typedef
     using ChannelAccessStatusTracedCallback = TracedCallback<const ChannelAccessStatusTrace&>;
 
     BackoffValueTracedCallback m_backoffTrace;             //!< backoff trace value
+    BackoffStatusTracedCallback m_backoffStatusTrace;      //!< backoff status trace
     CwValueTracedCallback m_cwTrace;                       //!< CW trace value
     ChannelAccessStatusTracedCallback m_accessStatusTrace; //!< channel access status trace
 
@@ -599,7 +627,8 @@ class WIFI_EXPORT Txop : public Object
     virtual std::unique_ptr<LinkEntity> CreateLinkEntity() const;
 
     std::map<uint8_t, std::unique_ptr<LinkEntity>>
-        m_links; //!< ID-indexed map of LinkEntity objects
+        m_links;                 //!< ID-indexed map of LinkEntity objects
+    BackoffMonitor m_backoffMon; //!< backoff monitor for this Txop on all links
 
     UserDefinedAccessParams m_userAccessParams; //!< user-defined DCF/EDCA access parameters
 };

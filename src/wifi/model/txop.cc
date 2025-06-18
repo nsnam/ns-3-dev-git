@@ -115,6 +115,10 @@ Txop::GetTypeId()
                             "Trace source for backoff values",
                             MakeTraceSourceAccessor(&Txop::m_backoffTrace),
                             "ns3::Txop::BackoffValueTracedCallback")
+            .AddTraceSource("BackoffStatus",
+                            "Trace source for backoff status updates",
+                            MakeTraceSourceAccessor(&Txop::m_backoffStatusTrace),
+                            "ns3::Txop::BackoffStatusTracedCallback")
             .AddTraceSource("CwTrace",
                             "Trace source for contention window values",
                             MakeTraceSourceAccessor(&Txop::m_cwTrace),
@@ -143,6 +147,7 @@ void
 Txop::DoDispose()
 {
     NS_LOG_FUNCTION(this);
+    EnableBackoffMon(false);
     m_queue = nullptr;
     m_mac = nullptr;
     m_rng = nullptr;
@@ -189,11 +194,18 @@ Txop::SwapLinks(std::map<uint8_t, uint8_t> links)
     for (const auto& [from, to] : links)
     {
         auto nh = tmp.extract(from);
+        NS_ASSERT(nh);
         nh.key() = to;
+        nh.mapped()->access.DisconnectWithoutContext(
+            MakeCallback(&Txop::AccessStatusTrace, this).Bind(from));
+        nh.mapped()->access.ConnectWithoutContext(
+            MakeCallback(&Txop::AccessStatusTrace, this).Bind(to));
         m_links.insert(std::move(nh));
     }
     // move links remaining in tmp to m_links
     m_links.merge(tmp);
+
+    m_backoffMon.SwapLinks(links);
 }
 
 void
@@ -204,6 +216,14 @@ Txop::SetTxMiddle(const Ptr<MacTxMiddle> txMiddle)
 }
 
 void
+Txop::AccessStatusTrace(linkId_t linkId,
+                        WifiChannelAccessStatus prevStatus,
+                        WifiChannelAccessStatus currStatus)
+{
+    m_accessStatusTrace({.linkId = linkId, .prevStatus = prevStatus, .currStatus = currStatus});
+}
+
+void
 Txop::SetWifiMac(const Ptr<WifiMac> mac)
 {
     NS_LOG_FUNCTION(this << mac);
@@ -211,11 +231,8 @@ Txop::SetWifiMac(const Ptr<WifiMac> mac)
     for (const auto linkId : m_mac->GetLinkIds())
     {
         auto link = CreateLinkEntity();
-        auto cb = [linkId, this](WifiChannelAccessStatus prev, WifiChannelAccessStatus curr) {
-            m_accessStatusTrace({.linkId = linkId, .prevStatus = prev, .currStatus = curr});
-        };
-        link->access.ConnectWithoutContext(
-            Callback<void, WifiChannelAccessStatus, WifiChannelAccessStatus>(cb));
+        auto cb = MakeCallback(&Txop::AccessStatusTrace, this).Bind(linkId);
+        link->access.ConnectWithoutContext(cb);
         m_links.emplace(linkId, std::move(link));
     }
 }
@@ -235,6 +252,22 @@ Ptr<WifiMacQueue>
 Txop::GetWifiMacQueue() const
 {
     return m_queue;
+}
+
+void
+Txop::EnableBackoffMon(bool enable)
+{
+    NS_LOG_FUNCTION(this << enable);
+    if (enable)
+    {
+        BackoffMonitor::StatusChangeCb cb(
+            [this](const BackoffMonitor::StatusTrace& info) { m_backoffStatusTrace(info); });
+        m_backoffMon.Enable(m_mac, this, cb);
+    }
+    else
+    {
+        m_backoffMon.Disable();
+    }
 }
 
 void
@@ -412,6 +445,19 @@ Txop::StartBackoffNow(uint32_t nSlots, uint8_t linkId)
     }
     link.backoffSlots = nSlots;
     link.backoffStart = Simulator::Now();
+}
+
+void
+Txop::ResetBackoffNow(uint8_t linkId)
+{
+    NS_LOG_FUNCTION(this << linkId);
+    auto& link = GetLink(linkId);
+
+    if (link.backoffSlots > 0)
+    {
+        m_backoffMon.NotifyBackoffReset(linkId);
+        UpdateBackoffSlotsNow(link.backoffSlots, Simulator::Now(), linkId);
+    }
 }
 
 void
