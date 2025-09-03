@@ -62,6 +62,7 @@ class WIFI_EXPORT WifiActionHeader : public Header
         FST = 18,              // Category: Fast Session Transfer
         UNPROTECTED_DMG = 20,  // Category: Unprotected DMG
         PROTECTED_EHT = 37,    // Category: Protected EHT
+        PROTECTED_UHR = 43,    // Category: Protected UHR
         // Since vendor specific action has no stationary Action value,the parse process is not
         // here. Refer to vendor-specific-action in wave module.
         VENDOR_SPECIFIC_ACTION = 127,
@@ -222,6 +223,17 @@ class WIFI_EXPORT WifiActionHeader : public Header
     };
 
     /**
+     * Protected UHR action field values
+     * See IEEE P802.11bn/D2.2 Table 9-658ba
+     */
+    enum ProtectedUhrActionValue : uint8_t
+    {
+        PROTECTED_UHR_UHR_LINK_RECONFIGURATION_REQUEST = 0,
+        PROTECTED_UHR_UHR_LINK_RECONFIGURATION_RESPONSE = 1,
+        PROTECTED_UHR_UHR_LINK_RECONFIGURATION_NOTIFY = 2,
+    };
+
+    /**
      * typedef for union of different ActionValues
      */
     typedef union {
@@ -236,6 +248,7 @@ class WIFI_EXPORT WifiActionHeader : public Header
         FstActionValue fstAction;                           ///< fst
         UnprotectedDmgActionValue unprotectedDmgAction;     ///< unprotected dmg
         ProtectedEhtActionValue protectedEhtAction;         ///< protected eht
+        ProtectedUhrActionValue protectedUhrAction;         ///< protected uhr
     } ActionValue;                                          ///< the action value
 
     /**

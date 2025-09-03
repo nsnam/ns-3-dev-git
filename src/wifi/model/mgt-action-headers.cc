@@ -84,6 +84,10 @@ WifiActionHeader::SetAction(WifiActionHeader::CategoryValue type,
         m_actionValue = static_cast<uint8_t>(action.protectedEhtAction);
         break;
     }
+    case PROTECTED_UHR: {
+        m_actionValue = static_cast<uint8_t>(action.protectedUhrAction);
+        break;
+    }
     case VENDOR_SPECIFIC_ACTION: {
         break;
     }
@@ -117,6 +121,8 @@ WifiActionHeader::GetCategory() const
         return UNPROTECTED_DMG;
     case PROTECTED_EHT:
         return PROTECTED_EHT;
+    case PROTECTED_UHR:
+        return PROTECTED_UHR;
     case VENDOR_SPECIFIC_ACTION:
         return VENDOR_SPECIFIC_ACTION;
     default:
@@ -468,6 +474,25 @@ WifiActionHeader::GetAction() const
         }
         break;
 
+    case PROTECTED_UHR:
+        switch (m_actionValue)
+        {
+        case PROTECTED_UHR_UHR_LINK_RECONFIGURATION_REQUEST:
+            retval.protectedUhrAction = PROTECTED_UHR_UHR_LINK_RECONFIGURATION_REQUEST;
+            break;
+        case PROTECTED_UHR_UHR_LINK_RECONFIGURATION_RESPONSE:
+            retval.protectedUhrAction = PROTECTED_UHR_UHR_LINK_RECONFIGURATION_RESPONSE;
+            break;
+        case PROTECTED_UHR_UHR_LINK_RECONFIGURATION_NOTIFY:
+            retval.protectedUhrAction = PROTECTED_UHR_UHR_LINK_RECONFIGURATION_NOTIFY;
+            break;
+        default:
+            NS_FATAL_ERROR("Unknown Protected UHR action code");
+            retval.protectedUhrAction =
+                PROTECTED_UHR_UHR_LINK_RECONFIGURATION_REQUEST; /* quiet compiler */
+        }
+        break;
+
     default:
         NS_FATAL_ERROR("Unsupported action");
         retval.selfProtectedAction = PEER_LINK_OPEN; /* quiet compiler */
@@ -682,6 +707,17 @@ WifiActionHeader::Print(std::ostream& os) const
             CASE_ACTION_VALUE(PROTECTED_EHT_MULTI_LINK_OPERATION_UPDATE_RESPONSE);
         default:
             NS_FATAL_ERROR("Unknown Protected EHT action code");
+        }
+        break;
+    case PROTECTED_UHR:
+        os << "PROTECTED_UHR[";
+        switch (m_actionValue)
+        {
+            CASE_ACTION_VALUE(PROTECTED_UHR_UHR_LINK_RECONFIGURATION_REQUEST);
+            CASE_ACTION_VALUE(PROTECTED_UHR_UHR_LINK_RECONFIGURATION_RESPONSE);
+            CASE_ACTION_VALUE(PROTECTED_UHR_UHR_LINK_RECONFIGURATION_NOTIFY);
+        default:
+            NS_FATAL_ERROR("Unknown Protected UHR action code");
         }
         break;
     case VENDOR_SPECIFIC_ACTION:
