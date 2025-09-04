@@ -218,7 +218,10 @@ WifiDefaultAssocManager::EndScanning()
                                         this,
                                         linkId);
                 m_channelSwitchInfo[linkId].apLinkAddress = bssid;
-                m_channelSwitchInfo[linkId].apMldAddress = mle->get().GetMldMacAddress();
+                auto mldMacAddress = mle->get().GetMldMacAddress();
+                NS_ASSERT_MSG(mldMacAddress.has_value(),
+                              "MLD MAC address not present in Multi-Link Element of scanned AP");
+                m_channelSwitchInfo[linkId].apMldAddress = *mldMacAddress;
             }
 
             // remove the affiliated AP with which we are going to setup a link and move

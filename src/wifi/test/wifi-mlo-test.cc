@@ -1318,11 +1318,15 @@ MultiLinkSetupTest::CheckBeacon(Ptr<WifiMpdu> mpdu, uint8_t linkId)
                                      "advertised in the same field");
     }
 
-    NS_TEST_EXPECT_MSG_EQ(mle.has_value(), true, "No Multi-Link Element in Beacon frame");
-    NS_TEST_EXPECT_MSG_EQ(mle->GetMldMacAddress(),
+    NS_TEST_ASSERT_MSG_EQ(mle.has_value(), true, "No Multi-Link Element in Beacon frame");
+    auto mldMacAddress = mle->GetMldMacAddress();
+    NS_TEST_ASSERT_MSG_EQ(mldMacAddress.has_value(),
+                          true,
+                          "No MLD MAC address in Multi-Link Element in Beacon frame");
+    NS_TEST_EXPECT_MSG_EQ(*mldMacAddress,
                           m_apMac->GetAddress(),
                           "Incorrect MLD address advertised in Multi-Link Element");
-    NS_TEST_EXPECT_MSG_EQ(mle->GetLinkIdInfo(),
+    NS_TEST_EXPECT_MSG_EQ(+mle->GetLinkIdInfo(),
                           +linkId,
                           "Incorrect Link ID advertised in Multi-Link Element");
 }
@@ -1377,11 +1381,15 @@ MultiLinkSetupTest::CheckProbeResponse(Ptr<WifiMpdu> mpdu, uint8_t linkId)
                                      "advertised in the same field");
     }
 
-    NS_TEST_EXPECT_MSG_EQ(mle.has_value(), true, "No Multi-Link Element in Probe Response frame");
-    NS_TEST_EXPECT_MSG_EQ(mle->GetMldMacAddress(),
+    NS_TEST_ASSERT_MSG_EQ(mle.has_value(), true, "No Multi-Link Element in Probe Response frame");
+    auto mldMacAddress = mle->GetMldMacAddress();
+    NS_TEST_ASSERT_MSG_EQ(mldMacAddress.has_value(),
+                          true,
+                          "No MLD MAC address in Multi-Link Element in Probe Response frame");
+    NS_TEST_EXPECT_MSG_EQ(*mldMacAddress,
                           m_apMac->GetAddress(),
                           "Incorrect MLD address advertised in Multi-Link Element");
-    NS_TEST_EXPECT_MSG_EQ(mle->GetLinkIdInfo(),
+    NS_TEST_EXPECT_MSG_EQ(+mle->GetLinkIdInfo(),
                           +linkId,
                           "Incorrect Link ID advertised in Multi-Link Element");
 }
@@ -1416,10 +1424,14 @@ MultiLinkSetupTest::CheckAssocRequest(Ptr<WifiMpdu> mpdu, uint8_t linkId)
     }
     else
     {
-        NS_TEST_EXPECT_MSG_EQ(mle.has_value(),
+        NS_TEST_ASSERT_MSG_EQ(mle.has_value(),
                               true,
                               "No Multi-Link Element in Assoc Request frame");
-        NS_TEST_EXPECT_MSG_EQ(mle->GetMldMacAddress(),
+        auto mldMacAddress = mle->GetMldMacAddress();
+        NS_TEST_ASSERT_MSG_EQ(mldMacAddress.has_value(),
+                              true,
+                              "No MLD MAC address in Multi-Link Element in Assoc Request frame");
+        NS_TEST_EXPECT_MSG_EQ(*mldMacAddress,
                               m_staMacs[0]->GetAddress(),
                               "Incorrect MLD Address advertised in Multi-Link Element");
         NS_TEST_EXPECT_MSG_EQ(
@@ -1556,8 +1568,12 @@ MultiLinkSetupTest::CheckAssocResponse(Ptr<WifiMpdu> mpdu, uint8_t linkId)
         return;
     }
 
-    NS_TEST_EXPECT_MSG_EQ(mle.has_value(), true, "No Multi-Link Element in Assoc Request frame");
-    NS_TEST_EXPECT_MSG_EQ(mle->GetMldMacAddress(),
+    NS_TEST_ASSERT_MSG_EQ(mle.has_value(), true, "No Multi-Link Element in Assoc Request frame");
+    auto mldMacAddress = mle->GetMldMacAddress();
+    NS_TEST_ASSERT_MSG_EQ(mldMacAddress.has_value(),
+                          true,
+                          "No MLD MAC address in Multi-Link Element in Assoc Response frame");
+    NS_TEST_EXPECT_MSG_EQ(*mldMacAddress,
                           m_apMac->GetAddress(),
                           "Incorrect MLD Address advertised in Multi-Link Element");
     NS_TEST_EXPECT_MSG_EQ(mle->GetNPerStaProfileSubelements(),

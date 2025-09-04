@@ -11,6 +11,7 @@
 
 #include "common-info-basic-mle.h"
 #include "common-info-probe-req-mle.h"
+#include "common-info-reconfiguration-mle.h"
 
 #include "ns3/nstime.h"
 #include "ns3/wifi-export.h"
@@ -39,8 +40,7 @@ using AssocReqRefVariant = std::variant<std::reference_wrapper<MgtAssocRequestHe
  *
  * The 802.11be Multi-Link element (see Sec.9.4.2.312 of 802.11be D5.0)
  *
- * TODO:
- * - Add support for variants other than the Basic and Probe Request.
+ * TODO: Add support for variants other than the Basic, Probe Request and Reconfiguration.
  */
 class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
 {
@@ -58,7 +58,7 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
     {
         BASIC_VARIANT = 0,
         PROBE_REQUEST_VARIANT,
-        // RECONFIGURATION_VARIANT,
+        RECONFIGURATION_VARIANT,
         // TDLS_VARIANT,
         // PRIORITY_ACCESS_VARIANT,
         UNSET
@@ -115,21 +115,27 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
     /// @return a const reference to the Common Info field (the MLE variant must be Basic)
     const CommonInfoBasicMle& GetCommonInfoBasic() const;
 
+    /// @return a reference to the Common Info field (the MLE variant must be Reconfiguration)
+    CommonInfoReconfigurationMle& GetCommonInfoReconfiguration();
+
+    /// @return a const reference to the Common Info field (the MLE variant must be Reconfiguration)
+    const CommonInfoReconfigurationMle& GetCommonInfoReconfiguration() const;
+
     /**
-     * Set the MLD MAC Address subfield in the Common Info field. Make sure that
-     * this is a Basic Multi-Link Element.
+     * Set the MLD MAC Address subfield in the Common Info field. Valid variants are Basic and
+     * Reconfiguration.
      *
      * @param address the MLD MAC address
      */
     void SetMldMacAddress(Mac48Address address);
 
     /**
-     * Return the MLD MAC Address subfield in the Common Info field. Make sure that
-     * this is a Basic Multi-Link Element.
+     * Return the MLD MAC Address subfield in the Common Info field (if present). Valid variants are
+     * Basic and Reconfiguration.
      *
      * @return the MLD MAC Address subfield in the Common Info field.
      */
-    Mac48Address GetMldMacAddress() const;
+    std::optional<Mac48Address> GetMldMacAddress() const;
 
     /**
      * Set the Link ID Info subfield in the Common Info field. Make sure that
@@ -261,6 +267,22 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
      */
     std::optional<uint8_t> GetApMldId() const;
 
+    /**
+     * Set the Target AP MLD MAC Address subfield in the Common Info field. Valid variant is
+     * Reconfiguration.
+     *
+     * @param address the Target AP MLD MAC address
+     */
+    void SetTargetApMldMacAddress(Mac48Address address);
+
+    /**
+     * Return the Target AP MLD MAC Address subfield in the Common Info field (if present).
+     * Valid variant is Reconfiguration.
+     *
+     * @return the Target AP MLD MAC Address subfield in the Common Info field.
+     */
+    std::optional<Mac48Address> GetTargetApMldMacAddress() const;
+
     mutable ContainingFrame m_containingFrame; //!< reference to the mgt frame containing this MLE
 
     /**
@@ -368,6 +390,62 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
          * @return count value
          */
         uint8_t GetBssParamsChgCnt() const;
+
+        /**
+         * Set the Reconfiguration Operation Type subfield in the STA Info field.
+         *
+         * @param type Reconfiguration Operation Type
+         */
+        void SetReconfigOpType(CommonInfoReconfigurationMle::ReconfigOpType type);
+
+        /**
+         * Get the Reconfiguration Operation Type subfield in the STA Info field.
+         *
+         * @return the Reconfiguration Operation Type subfield in the STA Info field
+         */
+        CommonInfoReconfigurationMle::ReconfigOpType GetReconfigOpType() const;
+
+        /**
+         * Set the Offered 80MHz DSO Subband field in the STA Info field.
+         *
+         * @param offered80MHzDsoSubband the Offered 80MHz DSO Subband value
+         */
+        void SetOffered80MHzDsoSubband(uint8_t offered80MHzDsoSubband);
+
+        /**
+         * Return true if the Offered 80MHz DSO Subband field in the STA Info field is present
+         *
+         * @return true if the Offered 80MHz DSO Subband field in the STA Info field is present
+         */
+        bool HasOffered80MHzDsoSubband() const;
+
+        /**
+         * Get the Offered 80MHz DSO Subband field in the STA Info field.
+         *
+         * @return the Offered 80MHz DSO Subband field in the STA Info field
+         */
+        uint8_t GetOffered80MHzDsoSubband() const;
+
+        /**
+         * Set the DSO Confirmation field in the STA Info field.
+         *
+         * @param dsoConfirmation the DSO Confirmation value
+         */
+        void SetDsoConfirmation(uint8_t dsoConfirmation);
+
+        /**
+         * Return true if the DSO Confirmation field in the STA Info field is present
+         *
+         * @return true if the DSO Confirmation field in the STA Info field is present
+         */
+        bool HasDsoConfirmation() const;
+
+        /**
+         * Get the DSO Confirmation field in the STA Info field.
+         *
+         * @return the DSO Confirmation field in the STA Info field
+         */
+        uint8_t GetDsoConfirmation() const;
 
         /**
          * Include the given (Re)Association Request frame body in the STA Profile field
@@ -482,6 +560,9 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
         uint16_t m_staControl;                    //!< STA Control field
         Mac48Address m_staMacAddress;             //!< STA MAC address
         std::optional<uint8_t> m_bssParamsChgCnt; //!< BSS Params Change Count (Basic MLE)
+        std::optional<uint8_t>
+            m_offered80MHzDsoSubband; //!< Offered 80MHz DSO Subband field (Reconfiguration MLE)
+        std::optional<uint8_t> m_dsoConfirmation; //!< DSO confirmation field (Reconfiguration MLE)
         std::variant<std::monostate,
                      std::unique_ptr<MgtAssocRequestHeader>,
                      std::unique_ptr<MgtReassocRequestHeader>,
@@ -527,6 +608,7 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
     /// Typedef for structure holding a Common Info field
     using CommonInfo = std::variant<CommonInfoBasicMle,
                                     CommonInfoProbeReqMle,
+                                    CommonInfoReconfigurationMle,
                                     // TODO Add other variants
                                     std::monostate /* UNSET variant*/>;
 

@@ -2892,12 +2892,15 @@ ApWifiMac::ReceiveAssocRequest(const AssocReqRefVariant& assoc,
                               "Multi-Link Element not present in an Association Request including "
                               "TID-to-Link Mapping element(s)");
                 auto mldAddr = mle->GetMldMacAddress();
+                NS_ASSERT_MSG(mldAddr.has_value(),
+                              "MLD MAC address not present in Multi-Link Element of Association "
+                              "Request including TID-to-Link Mapping element(s)");
 
                 // The requested link mappings are valid and can be accepted; store them.
-                UpdateTidToLinkMapping(mldAddr, WifiDirection::DOWNLINK, {});
-                UpdateTidToLinkMapping(mldAddr, WifiDirection::UPLINK, {});
-                UpdateTidToLinkMapping(mldAddr, WifiDirection::DOWNLINK, dlMapping);
-                UpdateTidToLinkMapping(mldAddr, WifiDirection::UPLINK, ulMapping);
+                UpdateTidToLinkMapping(*mldAddr, WifiDirection::DOWNLINK, {});
+                UpdateTidToLinkMapping(*mldAddr, WifiDirection::UPLINK, {});
+                UpdateTidToLinkMapping(*mldAddr, WifiDirection::DOWNLINK, dlMapping);
+                UpdateTidToLinkMapping(*mldAddr, WifiDirection::UPLINK, ulMapping);
             }
         }
 
