@@ -54,6 +54,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) Monitor sniffer events for a transmitted frame (`MonitorSniffer` and the deprecated `MonitorSnifferTx`) are raised when the PPDU transmission completes. The PCAP record time and the radiotap TSFT of a transmitted frame are therefore the end of the PPDU.
 * (visualizer) `visualizer.start()`, and `Simulator::Run()` under `VisualSimulatorImpl`, return when **Exit** is clicked on the page, after running the rest of the simulation without the visualizer, so the scenario's code after them runs; previously they only returned when the process was interrupted. The page is only reachable with the token in the URL that the visualizer prints and opens.
 * (aodv) On nodes with more than one AODV interface, the per-interface sends, their jitter draws and the default source address of `LoopbackRoute()` now follow NetDevice index order instead of socket heap address, so results no longer depend on heap layout.
+* (wifi) A successful RTS/CTS or MU-RTS/CTS exchange counts as the initial exchange of an EDCA TXOP. A failure of the following data transmission can therefore trigger PIFS recovery when the other recovery conditions are met.
 
 ## Changes from ns-3.48 to ns-3.49
 

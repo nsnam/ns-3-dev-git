@@ -65,6 +65,7 @@ but other contemporaneous versions may also work.
 - (examples) Fixed incorrect channel settings when 80+80 MHz is used in the `wifi-vht-network` and `wifi-he-network` examples.
 - (aodv) #1409 AODV results on multi-interface nodes no longer depend on heap layout. Removing an address also erases its subnet broadcast socket from the correct map.
 - (wifi) Fixed EDCA TXNAV handling: successful transmissions update TXNAV, and failed transmissions preserve the existing deadline.
+- (wifi) PIFS recovery can be used after a data transmission fails following a successful RTS/CTS or MU-RTS/CTS exchange.
 
 ## Release 3.49
 

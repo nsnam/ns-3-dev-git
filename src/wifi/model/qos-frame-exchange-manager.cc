@@ -645,6 +645,7 @@ QosFrameExchangeManager::NotifyProtectionCompleted()
 
     // A frame exchange has been completed successfully
     UpdateTxNav();
+    m_initialFrame = false;
 
     FrameExchangeManager::NotifyProtectionCompleted();
 }
@@ -715,9 +716,6 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
             NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
             m_protectedStas.erase(address);
         }
-
-        NS_ASSERT_MSG(m_edca->GetTxopLimit(m_linkId).IsStrictlyPositive(),
-                      "Cannot transmit more than one frame if TXOP Limit is zero");
 
         // A STA can perform a PIFS recovery or perform a backoff as a response to
         // transmission failure within a TXOP. How it chooses between these two is
