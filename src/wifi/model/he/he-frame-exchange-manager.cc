@@ -145,8 +145,10 @@ HeFrameExchangeManager::StartFrameExchange()
                                                        mpdu->GetHeader().GetQosTid()))))
     {
         const auto availableTime = GetAvailTxopTime();
-        txFormat =
-            m_muScheduler->NotifyAccessGranted(m_edca, availableTime, m_allowedWidth, m_linkId);
+        txFormat = m_muScheduler->NotifyAccessGranted(m_edca,
+                                                      availableTime.GetLimit(false),
+                                                      m_allowedWidth,
+                                                      m_linkId);
     }
 
     if (txFormat == MultiUserScheduler::SU_TX)
@@ -1884,7 +1886,8 @@ HeFrameExchangeManager::ReceiveBasicTrigger(const CtrlTriggerHeader& trigger,
         if (auto mpdu = edca->PeekNextMpdu(m_linkId, tid, receiver))
         {
             mpdu = CreateAliasIfNeeded(mpdu);
-            if (auto item = edca->GetNextMpdu(m_linkId, mpdu, txParams, ppduDuration))
+            if (auto item =
+                    edca->GetNextMpdu(m_linkId, mpdu, txParams, {.hardLimit = ppduDuration}))
             {
                 // try A-MPDU aggregation
                 std::vector<Ptr<WifiMpdu>> mpduList =

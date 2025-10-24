@@ -14,11 +14,13 @@
 #include "wifi-units.h"
 
 #include "ns3/fatal-error.h"
+#include "ns3/nstime.h"
 #include "ns3/wifi-export.h"
 
 #include <compare>
 #include <list>
 #include <map>
+#include <optional>
 #include <ostream>
 #include <tuple>
 #include <vector>
@@ -402,6 +404,59 @@ struct ChannelAccessStatusTrace
     WifiChannelAccessStatus currStatus{
         WifiChannelAccessStatus::NOT_REQUESTED_NO_BACKOFF}; ///< current channel access status
 };
+
+/**
+ * Information used to describe the amount of time available for a frame exchange:
+ * - <i>limit</i> indicates a limit on the amount of available time, if any, deriving from the TXOP
+ *   Limit: this limit equals the TXOP Limit, if the TXOP Limit is non-zero, and has no value,
+ *   otherwise. As such, this limit (if any) may be exceeded under the circumstances defined in
+ *   Sec. 10.23.2.9 of 802.11-2024
+ * - if defined, <i>hardLimit</i> indicates a limit on the amount of available time that cannot be
+ *   exceeded. For example, this limit could be a hard limit deriving from other constraints (e.g.,
+ *   in-device coexistence issues).
+ */
+struct WifiAvailTime
+{
+    std::optional<Time> limit;     ///< the TXOP Limit, if non-zero, or no value, otherwise
+    std::optional<Time> hardLimit; ///< maximum amount of available time, which cannot be exceeded
+
+    /**
+     * Get the limit to be applied depending on whether the TXOP Limit can be exceeded.
+     *
+     * @param canExceed whether the TXOP Limit can be exceeded
+     * @return if the TXOP Limit can be exceeded, return the hardLimit; if the TXOP cannot be
+     *         exceeded, return the minimum between limit and hardLimit, if any has a value, or
+     *         no value, otherwise
+     */
+    std::optional<Time> GetLimit(bool canExceed) const;
+};
+
+/**
+ * Print the limit on the time available to complete a frame exchange.
+ *
+ * @param os the stream
+ * @param availTime the limit on the time available to complete a frame exchange
+ * @return a reference to the stream
+ */
+inline std::ostream&
+operator<<(std::ostream& os, const WifiAvailTime& availTime)
+{
+    if (!availTime.limit && !availTime.hardLimit)
+    {
+        return (os << "no limit");
+    }
+
+    if (availTime.limit)
+    {
+        os << "limit=" << *availTime.limit << (availTime.hardLimit ? ", " : "");
+    }
+
+    if (availTime.hardLimit)
+    {
+        os << "hardLimit=" << *availTime.hardLimit;
+    }
+    return os;
+}
 
 } // namespace ns3
 

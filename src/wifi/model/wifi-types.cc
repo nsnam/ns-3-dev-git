@@ -10,6 +10,8 @@
 
 #include "wifi-phy.h"
 
+#include "ns3/simulator.h"
+
 namespace ns3
 {
 
@@ -50,6 +52,20 @@ operator<<(std::ostream& os, WifiChannelAccessStatus status)
         NS_ABORT_MSG("Invalid channel access status: " << static_cast<uint16_t>(status));
     }
     return os;
+}
+
+std::optional<Time>
+WifiAvailTime::GetLimit(bool canExceed) const
+{
+    if (canExceed)
+    {
+        return hardLimit;
+    }
+
+    // return the minimum between limit and hardLimit, if any has a value, or no value, otherwise
+    const auto max = Simulator::GetMaximumSimulationTime();
+    return (limit || hardLimit) ? std::optional{Min(limit.value_or(max), hardLimit.value_or(max))}
+                                : std::nullopt;
 }
 
 } // namespace ns3

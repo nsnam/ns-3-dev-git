@@ -663,7 +663,10 @@ TwoLevelAggregationTest::DoRun()
 
     // Compute the first MPDU to be aggregated in an A-MPDU. It must contain an A-MSDU
     // aggregating two MSDUs
-    item = GetBeQueue()->GetNextMpdu(SINGLE_LINK_OP_ID, peeked, txParams, m_params.txopLimit);
+    item = GetBeQueue()->GetNextMpdu(SINGLE_LINK_OP_ID,
+                                     peeked,
+                                     txParams,
+                                     {.limit = m_params.txopLimit});
 
     NS_TEST_EXPECT_MSG_EQ(std::distance(item->begin(), item->end()),
                           2,
@@ -713,7 +716,10 @@ TwoLevelAggregationTest::DoRun()
 
     // Compute the first MPDU to be aggregated in an A-MPDU. It must contain an A-MSDU
     // aggregating two MSDUs
-    item = GetBeQueue()->GetNextMpdu(SINGLE_LINK_OP_ID, peeked, txParams, m_params.txopLimit);
+    item = GetBeQueue()->GetNextMpdu(SINGLE_LINK_OP_ID,
+                                     peeked,
+                                     txParams,
+                                     {.limit = m_params.txopLimit});
 
     NS_TEST_EXPECT_MSG_EQ(std::distance(item->begin(), item->end()),
                           2,

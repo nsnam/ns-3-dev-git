@@ -282,14 +282,14 @@ QosFrameExchangeManager::StartTransmission()
     return false;
 }
 
-std::optional<Time>
+WifiAvailTime
 QosFrameExchangeManager::GetAvailTxopTime(const std::optional<Mac48Address>& receiver) const
 {
     NS_ASSERT_MSG(m_edca, "This device (" << m_self << ") does not appear to hold a TXOP");
 
     return m_edca->GetTxopLimit(m_linkId).IsZero()
-               ? std::nullopt
-               : std::optional{m_edca->GetRemainingTxop(m_linkId)};
+               ? WifiAvailTime{}
+               : WifiAvailTime{.limit = m_edca->GetRemainingTxop(m_linkId)};
 }
 
 bool

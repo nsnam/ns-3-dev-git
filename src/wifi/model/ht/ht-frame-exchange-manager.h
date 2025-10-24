@@ -109,8 +109,7 @@ class WIFI_EXPORT HtFrameExchangeManager : public QosFrameExchangeManager
     /**
      * Check if the PSDU obtained by aggregating the given MSDU to the PSDU specified
      * by the given TX parameters meets the constraints on the maximum A-MSDU size
-     * and its transmission time does not exceed the given PPDU duration limit (if
-     * different than Time::Min()).
+     * and its transmission time does not exceed the given PPDU duration limit.
      *
      * @param msdu the given MSDU
      * @param txParams the TX parameters
@@ -292,7 +291,7 @@ class WIFI_EXPORT HtFrameExchangeManager : public QosFrameExchangeManager
      * @param availableTime the limit (if any) on the amount of time allowed for the frame exchange
      * @return true if frame is transmitted, false otherwise
      */
-    virtual bool SendDataFrame(Ptr<WifiMpdu> peekedItem, const std::optional<Time>& availableTime);
+    virtual bool SendDataFrame(Ptr<WifiMpdu> peekedItem, const WifiAvailTime& availableTime);
 
     /**
      * Retrieve the starting sequence number for a BA agreement to be established.

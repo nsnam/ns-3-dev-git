@@ -505,7 +505,7 @@ HtFrameExchangeManager::StartFrameExchange()
     if (auto mpdu = GetBar(m_edca->GetAccessCategory()))
     {
         const auto availableTime = GetAvailTxopTime(mpdu->GetHeader().GetAddr1());
-        const auto actualAvailableTime = (canExceedTxopLimit ? std::nullopt : availableTime);
+        const auto actualAvailableTime = availableTime.GetLimit(canExceedTxopLimit);
         if (SendMpduFromBaManager(mpdu, actualAvailableTime))
         {
             return true;
@@ -524,7 +524,7 @@ HtFrameExchangeManager::StartFrameExchange()
     }
 
     const auto availableTime = GetAvailTxopTime(peekedItem->GetHeader().GetAddr1());
-    const auto actualAvailableTime = (canExceedTxopLimit ? std::nullopt : availableTime);
+    const auto actualAvailableTime = availableTime.GetLimit(canExceedTxopLimit);
 
     const WifiMacHeader& hdr = peekedItem->GetHeader();
     // setup a Block Ack agreement if needed
@@ -791,12 +791,11 @@ HtFrameExchangeManager::GetBlockAckReqTxVector(Mac48Address to) const
 }
 
 bool
-HtFrameExchangeManager::SendDataFrame(Ptr<WifiMpdu> peekedItem,
-                                      const std::optional<Time>& availableTime)
+HtFrameExchangeManager::SendDataFrame(Ptr<WifiMpdu> peekedItem, const WifiAvailTime& availableTime)
 {
     NS_ASSERT(peekedItem && peekedItem->GetHeader().IsQosData() &&
               !peekedItem->GetHeader().GetAddr1().IsBroadcast() && !peekedItem->IsFragment());
-    NS_LOG_FUNCTION(this << *peekedItem << availableTime);
+    NS_LOG_FUNCTION(this << *peekedItem << availableTime.limit << availableTime.hardLimit);
 
     Ptr<QosTxop> edca = m_mac->GetQosTxop(peekedItem->GetHeader().GetQosTid());
     WifiTxParameters txParams;
@@ -812,7 +811,7 @@ HtFrameExchangeManager::SendDataFrame(Ptr<WifiMpdu> peekedItem,
 
     // try A-MPDU aggregation
     std::vector<Ptr<WifiMpdu>> mpduList =
-        m_mpduAggregator->GetNextAmpdu(mpdu, txParams, availableTime);
+        m_mpduAggregator->GetNextAmpdu(mpdu, txParams, availableTime.GetLimit(false));
     NS_ASSERT(txParams.m_acknowledgment);
 
     if (mpduList.size() > 1)

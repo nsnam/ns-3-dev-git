@@ -288,7 +288,7 @@ class WIFI_EXPORT QosTxop : public Txop
     Ptr<WifiMpdu> GetNextMpdu(uint8_t linkId,
                               Ptr<WifiMpdu> peekedItem,
                               WifiTxParameters& txParams,
-                              const std::optional<Time>& availableTime);
+                              const WifiAvailTime& availableTime);
 
     /**
      * Assign a sequence number to the given MPDU, if it is not a fragment

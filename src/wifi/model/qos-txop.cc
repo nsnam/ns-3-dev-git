@@ -523,10 +523,11 @@ Ptr<WifiMpdu>
 QosTxop::GetNextMpdu(uint8_t linkId,
                      Ptr<WifiMpdu> peekedItem,
                      WifiTxParameters& txParams,
-                     const std::optional<Time>& availableTime)
+                     const WifiAvailTime& availableTime)
 {
     NS_ASSERT(peekedItem);
-    NS_LOG_FUNCTION(this << +linkId << *peekedItem << &txParams << availableTime);
+    NS_LOG_FUNCTION(this << +linkId << *peekedItem << &txParams << availableTime.limit
+                         << availableTime.hardLimit);
 
     Mac48Address recipient = peekedItem->GetHeader().GetAddr1();
 
@@ -535,7 +536,7 @@ QosTxop::GetNextMpdu(uint8_t linkId,
     // consisting of more than one MPDU (Sec. 10.22.2.8 of 802.11-2016)
     const auto canExceedTxopLimit =
         GetTxopStartTime(linkId) == Simulator::Now() && txParams.GetSize(recipient) == 0;
-    auto actualAvailableTime = (canExceedTxopLimit ? std::nullopt : availableTime);
+    const auto actualAvailableTime = availableTime.GetLimit(canExceedTxopLimit);
 
     auto qosFem = StaticCast<QosFrameExchangeManager>(m_mac->GetFrameExchangeManager(linkId));
     if (!qosFem->TryAddMpdu(peekedItem, txParams, actualAvailableTime))
@@ -572,7 +573,9 @@ QosTxop::GetNextMpdu(uint8_t linkId,
               (apMac->GetGcrManager()->UseConcealment(peekedItem->GetHeader())))))
         {
             auto htFem = StaticCast<HtFrameExchangeManager>(qosFem);
-            mpdu = htFem->GetMsduAggregator()->GetNextAmsdu(peekedItem, txParams, availableTime);
+            mpdu = htFem->GetMsduAggregator()->GetNextAmsdu(peekedItem,
+                                                            txParams,
+                                                            availableTime.GetLimit(false));
         }
 
         if (mpdu)

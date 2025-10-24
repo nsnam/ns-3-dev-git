@@ -158,7 +158,7 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
      * @param receiver the (MLD or link) MAC address of the receiver
      * @return the amount of time that can be used to transmit
      */
-    std::optional<Time> GetAvailTxopTime(
+    WifiAvailTime GetAvailTxopTime(
         const std::optional<Mac48Address>& receiver = std::nullopt) const;
 
     /**

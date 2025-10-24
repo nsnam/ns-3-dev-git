@@ -233,7 +233,7 @@ TestMultiUserScheduler::SelectTxFormat()
             auto mpdu = m_apMac->GetQosTxop(tid)->GetNextMpdu(SINGLE_LINK_OP_ID,
                                                               peeked,
                                                               m_txParams,
-                                                              m_availableTime);
+                                                              {.hardLimit = m_availableTime});
             if (!mpdu)
             {
                 NS_LOG_DEBUG("Not enough time to send frames to all the stations");

@@ -287,7 +287,10 @@ MpduAggregator::GetNextAmpdu(Ptr<WifiMpdu> mpdu,
                 // and duration limit are met. Note that the returned MPDU differs from
                 // the peeked MPDU if A-MSDU aggregation is enabled.
                 NS_LOG_DEBUG("Trying to aggregate another MPDU");
-                nextMpdu = qosTxop->GetNextMpdu(m_linkId, peekedMpdu, txParams, availableTime);
+                nextMpdu = qosTxop->GetNextMpdu(m_linkId,
+                                                peekedMpdu,
+                                                txParams,
+                                                {.hardLimit = availableTime});
             }
         }
 
