@@ -23,6 +23,7 @@
 #include "ns3/qos-utils.h"
 #include "ns3/rng-seed-manager.h"
 #include "ns3/spectrum-wifi-helper.h"
+#include "ns3/sta-wifi-mac.h"
 #include "ns3/string.h"
 #include "ns3/test.h"
 #include "ns3/wifi-mac-header.h"
@@ -30,6 +31,9 @@
 #include "ns3/wifi-ns3-constants.h"
 #include "ns3/wifi-ppdu.h"
 #include "ns3/wifi-psdu.h"
+#include "ns3/wifi-static-setup-helper.h"
+
+#include <iomanip>
 
 using namespace ns3;
 
@@ -1438,6 +1442,483 @@ WifiTxopTest::CheckResults()
  * @ingroup wifi-test
  * @ingroup tests
  *
+ * @brief PIFS Recovery test
+ *
+ * This test considers an AP and an associated non-AP STA. An application on the AP generates one
+ * packet destined to the non-AP STA. Use of RTS/CTS is enabled on the AP. This test reproduces
+ * different situations in which the transmission of a frame fails and checks how they are handled:
+ *
+ * - failure of the initial PPDU -> TXOP is terminated and a new one starts after at least an AIFS
+ * - failure of a non-initial PPDU detected through an ack timeout during which the medium has been
+ *   idle -> PIFS recovery leads to the transmission of a frame at the time the ack timeout occurs
+ * - failure of a non-initial PPDU detected through a PSDU RX error -> PIFS recovery leads to the
+ *   transmission of a frame a PIFS after the end of the failed PSDU reception
+ *
+ * It is also verified that:
+ *
+ * - when PIFS recovery is used, the ongoing TXOP is continued and the duration of the TXOP is not
+ *   prolonged (if there is not enough time to send a frame, the TXOP is terminated by possibly
+ *   sending a CF-End frame)
+ * - the QosFrameExchangeManager::KeepProtectedIfNotResponded attribute works as expected
+ *
+ *                              Non-initial            Non-initial PPDU
+ *         Initial PPDU         PPDU failure          failure (RX error),
+ *            failure           Ack timeout            no remaining time
+ *            >=AIFS         ┌────┐<->          ┌────┐        ┌───┐>=AIFS          ┌────┐     ┌───┐
+ *       ┌───┐<--->┌───┐     │QoS │   ┌───┐     │QoS │    PIFS│CF-│<---->┌───┐     │QoS │     │CF-│
+ *  AP   │RTS│     │RTS│     │Data│   │RTS│     │Data│    <-->│End│      │RTS│     │Data│     │End│
+ *  ─────┴───X─────┴───┴┬───┬┴────X───┴───┴┬───┬┴────┴┬───X───┴───┴──────┴───┴┬───┬┴────┴┬───┬┴───┴─
+ *  STA            |    │CTS│              │CTS│      │Ack│              |    │CTS│      │Ack│
+ *               TXOP   └───┘              └───┘      └───┘            TXOP   └───┘      └───┘
+ *           start time               |--------|                    start time
+ *                                     Only if
+ *                               KeepProtected = false
+ */
+class PifsRecoveryTest : public TestCase
+{
+  public:
+    /**
+     * Constructor.
+     *
+     * @param keepProtected whether the STA is kept protected even if it did not acknowledge the
+     *                      data frame
+     */
+    PifsRecoveryTest(bool keepProtected);
+
+  protected:
+    /**
+     * Callback invoked when a FEM passes PSDUs to the PHY.
+     *
+     * @param mac the MAC transmitting the PSDUs
+     * @param phyId the ID of the PHY transmitting the PSDUs
+     * @param psduMap the PSDU map
+     * @param txVector the TX vector
+     * @param txPowerW the tx power in Watts
+     */
+    virtual void Transmit(Ptr<WifiMac> mac,
+                          uint8_t phyId,
+                          WifiConstPsduMap psduMap,
+                          WifiTxVector txVector,
+                          double txPowerW);
+
+    /**
+     * @param count the number of packets to generate
+     * @param pktSize the size of the packets to generate
+     * @param priority user priority for generated packets
+     * @return an application generating the given number packets from/to the given AP to/from the
+     *         STA
+     */
+    Ptr<PacketSocketClient> GetApplication(std::size_t count,
+                                           std::size_t pktSize,
+                                           uint8_t priority = 0) const;
+
+    void DoSetup() override;
+    void DoRun() override;
+
+    /// Actions and checks to perform upon the transmission of each frame
+    struct Events
+    {
+        /**
+         * Constructor.
+         *
+         * @param type the frame MAC header type
+         * @param f function to perform actions and checks
+         */
+        Events(WifiMacType type,
+               std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>&& f = {})
+            : hdrType(type),
+              func(f)
+        {
+        }
+
+        WifiMacType hdrType; ///< MAC header type of frame being transmitted
+        std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>
+            func; ///< function to perform actions and checks
+    };
+
+    /// Insert elements in the list of expected events (transmitted frames)
+    void InsertEvents();
+
+    bool m_keepProtected; //!< whether the STA is kept protected even if it did not acknowledge the
+                          //!< data frame
+    std::list<Events> m_events;          //!< list of events for a test run
+    const Time m_txopLimit{"3200us"};    ///< the TXOP Limit
+    Ptr<ApWifiMac> m_apMac;              ///< AP wifi MAC
+    Ptr<StaWifiMac> m_staMac;            ///< STA wifi MAC
+    Ptr<ListErrorModel> m_staErrorModel; ///< error rate model to install on the STA
+    Ptr<ListErrorModel> m_apErrorModel;  ///< error rate model to install on the AP
+    Time m_duration{Seconds(0.2)};       ///< simulation duration
+    Time m_lastTxEnd;             ///< used to verify the gap between consecutive transmissions
+    Time m_ackTimeout;            ///< the time when ack timeout occurs
+    Time m_txopStartTime;         ///< the TXOP start time
+    PacketSocketAddress m_socket; ///< packet socket addresses for DL traffic
+};
+
+PifsRecoveryTest::PifsRecoveryTest(bool keepProtected)
+    : TestCase("PIFS recovery test, keepProtected=" + std::to_string(keepProtected)),
+      m_keepProtected(keepProtected),
+      m_staErrorModel(CreateObject<ListErrorModel>()),
+      m_apErrorModel(CreateObject<ListErrorModel>())
+{
+}
+
+void
+PifsRecoveryTest::Transmit(Ptr<WifiMac> mac,
+                           uint8_t phyId,
+                           WifiConstPsduMap psduMap,
+                           WifiTxVector txVector,
+                           double txPowerW)
+{
+    auto linkId = mac->GetLinkForPhy(phyId);
+    NS_TEST_ASSERT_MSG_EQ(linkId.has_value(), true, "No link found for PHY ID " << +phyId);
+
+    for (const auto& [aid, psdu] : psduMap)
+    {
+        std::stringstream ss;
+        ss << std::setprecision(10) << " Link ID " << +linkId.value() << " Phy ID " << +phyId
+           << " #MPDUs " << psdu->GetNMpdus();
+        for (auto it = psdu->begin(); it != psdu->end(); ++it)
+        {
+            ss << "\n" << **it;
+        }
+        NS_LOG_INFO(ss.str());
+    }
+    NS_LOG_INFO("TXVECTOR = " << txVector << "\n");
+
+    const auto psdu = psduMap.cbegin()->second;
+    const auto& hdr = psdu->GetHeader(0);
+
+    // make sure that no other frame than those listed in InsertEvents() are transmitted
+    NS_TEST_ASSERT_MSG_EQ(m_events.empty(),
+                          false,
+                          "Transmitted unexpected frame "
+                              << psduMap.cbegin()->second->GetHeader(0).GetTypeString());
+
+    // check that the expected frame is being transmitted
+    NS_TEST_EXPECT_MSG_EQ(WifiMacHeader(m_events.front().hdrType).GetTypeString(),
+                          hdr.GetTypeString(),
+                          "Unexpected MAC header type for frame transmitted at time "
+                              << Simulator::Now().As(Time::US));
+    // perform actions/checks, if any
+    if (m_events.front().func)
+    {
+        m_events.front().func(psdu, txVector, linkId.value());
+    }
+
+    m_events.pop_front();
+}
+
+Ptr<PacketSocketClient>
+PifsRecoveryTest::GetApplication(std::size_t count, std::size_t pktSize, uint8_t priority) const
+{
+    auto client = CreateObject<PacketSocketClient>();
+    client->SetAttribute("PacketSize", UintegerValue(pktSize));
+    client->SetAttribute("MaxPackets", UintegerValue(count));
+    client->SetAttribute("Interval", TimeValue(MicroSeconds(0)));
+    client->SetAttribute("Priority", UintegerValue(priority));
+    client->SetRemote(m_socket);
+    client->SetStartTime(Time{0});
+    client->SetStopTime(m_duration - Simulator::Now());
+
+    return client;
+}
+
+void
+PifsRecoveryTest::DoSetup()
+{
+    Config::SetDefault("ns3::QosFrameExchangeManager::KeepProtectedIfNotResponded",
+                       BooleanValue(m_keepProtected));
+    // Enable RTS
+    Config::SetDefault("ns3::WifiRemoteStationManager::RtsCtsThreshold", UintegerValue(0));
+
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+    int64_t streamNumber = 30;
+
+    NodeContainer nodes(2); // AP, STA
+    NetDeviceContainer devices;
+
+    WifiHelper wifi;
+    wifi.SetStandard(WIFI_STANDARD_80211n);
+    wifi.SetRemoteStationManager("ns3::ConstantRateWifiManager", "DataMode", StringValue("HtMcs0"));
+
+    Ssid ssid("wifi-pifs-recovery");
+    WifiMacHelper mac;
+    mac.SetType("ns3::ApWifiMac", "BeaconGeneration", BooleanValue(false), "Ssid", SsidValue(ssid));
+
+    auto spectrumChannel = CreateObject<MultiModelSpectrumChannel>();
+    spectrumChannel->AddPropagationLossModel(CreateObject<FriisPropagationLossModel>());
+
+    SpectrumWifiPhyHelper phy;
+    phy.Set("ChannelSettings", StringValue("{36,0,BAND_5GHZ,0}"));
+    phy.SetPcapDataLinkType(WifiPhyHelper::DLT_IEEE802_11_RADIO);
+    phy.SetChannel(spectrumChannel);
+    devices.Add(wifi.Install(phy, mac, nodes.Get(0)));
+
+    mac.SetType("ns3::StaWifiMac", "Ssid", SsidValue(ssid));
+    devices.Add(wifi.Install(phy, mac, nodes.Get(1)));
+
+    // Assign fixed streams to random variables in use
+    streamNumber += WifiHelper::AssignStreams(devices, streamNumber);
+
+    MobilityHelper mobility;
+    auto positionAlloc = CreateObject<ListPositionAllocator>();
+
+    positionAlloc->Add(Vector(0.0, 0.0, 0.0)); // AP
+    positionAlloc->Add(Vector(5.0, 5.0, 0.0)); // non-AP STA
+    mobility.SetPositionAllocator(positionAlloc);
+
+    mobility.SetMobilityModel("ns3::ConstantPositionMobilityModel");
+    mobility.Install(nodes);
+
+    m_apMac = DynamicCast<ApWifiMac>(DynamicCast<WifiNetDevice>(devices.Get(0))->GetMac());
+    m_staMac = DynamicCast<StaWifiMac>(DynamicCast<WifiNetDevice>(devices.Get(1))->GetMac());
+
+    /* static setup of association and BA agreements */
+    WifiStaticSetupHelper::SetStaticAssociation(m_apMac->GetDevice(), m_staMac->GetDevice());
+    WifiStaticSetupHelper::SetStaticBlockAck(m_apMac->GetDevice(),
+                                             NetDeviceContainer(m_staMac->GetDevice()),
+                                             {0});
+
+    // set TXOP limit after static setup
+    for (const auto& mac : std::initializer_list<Ptr<WifiMac>>{m_apMac, m_staMac})
+    {
+        Simulator::ScheduleNow([=, this] {
+            mac->GetQosTxop(AC_BE)->SetAttribute(
+                "TxopLimits",
+                AttributeContainerValue<TimeValue>(std::list{m_txopLimit}));
+        });
+    }
+
+    // Trace PSDUs passed to the PHY on all devices
+    for (uint32_t i = 0; i < devices.GetN(); ++i)
+    {
+        auto dev = DynamicCast<WifiNetDevice>(devices.Get(i));
+        for (uint8_t phyId = 0; phyId < dev->GetNPhys(); ++phyId)
+        {
+            dev->GetPhy(phyId)->TraceConnectWithoutContext(
+                "PhyTxPsduBegin",
+                MakeCallback(&PifsRecoveryTest::Transmit, this).Bind(dev->GetMac(), phyId));
+        }
+    }
+
+    // install packet socket on all nodes
+    PacketSocketHelper packetSocket;
+    packetSocket.Install(nodes);
+
+    // install a packet socket server on all nodes
+    for (uint32_t i = 0; i < nodes.GetN(); ++i)
+    {
+        PacketSocketAddress srvAddr;
+        auto device = DynamicCast<WifiNetDevice>(nodes.Get(i)->GetDevice(0));
+        NS_TEST_ASSERT_MSG_NE(device, nullptr, "Expected a WifiNetDevice");
+        srvAddr.SetSingleDevice(device->GetIfIndex());
+        srvAddr.SetProtocol(1);
+
+        auto server = CreateObject<PacketSocketServer>();
+        server->SetLocal(srvAddr);
+        nodes.Get(i)->AddApplication(server);
+        server->SetStartTime(Seconds(0));
+        server->SetStopTime(m_duration);
+    }
+
+    // set DL packet socket address
+    m_socket.SetSingleDevice(m_apMac->GetDevice()->GetIfIndex());
+    m_socket.SetPhysicalAddress(m_staMac->GetDevice()->GetAddress());
+    m_socket.SetProtocol(1);
+
+    // install error model on the STA and on the AP
+    m_staMac->GetWifiPhy()->SetPostReceptionErrorModel(m_staErrorModel);
+    m_apMac->GetWifiPhy()->SetPostReceptionErrorModel(m_apErrorModel);
+}
+
+void
+PifsRecoveryTest::DoRun()
+{
+    InsertEvents();
+
+    m_apMac->GetDevice()->GetNode()->AddApplication(GetApplication(1, 1000));
+
+    Simulator::Stop(m_duration);
+    Simulator::Run();
+
+    NS_TEST_EXPECT_MSG_EQ(m_events.empty(), true, "Not all events took place");
+
+    Simulator::Destroy();
+}
+
+void
+PifsRecoveryTest::InsertEvents()
+{
+    m_events.emplace_back(
+        WIFI_MAC_CTL_RTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMac->GetAddress(),
+                                  "RTS not addressed to the STA");
+            // corrupt the RTS
+            m_staErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+
+            const auto txDuration =
+                WifiPhy::CalculateTxDuration(psdu, txVector, m_apMac->GetWifiPhy()->GetPhyBand());
+            m_lastTxEnd = Simulator::Now() + txDuration;
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_RTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMac->GetAddress(),
+                                  "RTS not addressed to the STA");
+            const auto now = Simulator::Now();
+            m_txopStartTime = now;
+            const auto phy = m_apMac->GetWifiPhy();
+            const auto aifs =
+                phy->GetSifs() +
+                m_apMac->GetQosTxop(AC_BE)->GetAifsn(SINGLE_LINK_OP_ID) * phy->GetSlot();
+            NS_TEST_EXPECT_MSG_GT_OR_EQ(now,
+                                        m_lastTxEnd + aifs,
+                                        "The first RTS was an initial frame, thus at least an AIFS "
+                                        "was expected before receiving the second RTS");
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_CTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_apMac->GetAddress(),
+                                  "CTS not addressed to the AP");
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMac->GetAddress(),
+                                  "QoS data frame not addressed to the STA");
+
+            // corrupt the QoS data frame, no Ack
+            m_staErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+            const auto txDuration =
+                WifiPhy::CalculateTxDuration(psdu, txVector, m_apMac->GetWifiPhy()->GetPhyBand());
+            m_lastTxEnd = Simulator::Now() + txDuration;
+            auto ackTxVector =
+                m_apMac->GetWifiRemoteStationManager()->GetAckTxVector(psdu->GetAddr1(), txVector);
+            m_ackTimeout = m_lastTxEnd + m_apMac->GetWifiPhy()->GetPifs() +
+                           WifiPhy::CalculatePhyPreambleAndHeaderDuration(ackTxVector);
+        });
+
+    if (!m_keepProtected)
+    {
+        // STA is no longer protected, hence the AP sends RTS again
+        m_events.emplace_back(
+            WIFI_MAC_CTL_RTS,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                      m_staMac->GetAddress(),
+                                      "RTS not addressed to the STA");
+                NS_TEST_EXPECT_MSG_EQ(Simulator::Now(),
+                                      m_ackTimeout,
+                                      "Transmission is not resumed at ack timeout");
+            });
+
+        m_events.emplace_back(
+            WIFI_MAC_CTL_CTS,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                      m_apMac->GetAddress(),
+                                      "CTS not addressed to the AP");
+            });
+    }
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMac->GetAddress(),
+                                  "QoS data frame not addressed to the STA");
+
+            // reset the error model list
+            m_staErrorModel->SetList({});
+            if (m_keepProtected)
+            {
+                NS_TEST_EXPECT_MSG_EQ(Simulator::Now(),
+                                      m_ackTimeout,
+                                      "Transmission is not resumed at ack timeout");
+            }
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_ACK,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            auto txopStartTime = m_apMac->GetQosTxop(AC_BE)->GetTxopStartTime(SINGLE_LINK_OP_ID);
+            NS_TEST_ASSERT_MSG_EQ(txopStartTime.has_value(), true, "No TXOP ongoing at the AP");
+            NS_TEST_EXPECT_MSG_EQ(*txopStartTime,
+                                  m_txopStartTime,
+                                  "Expected TXOP to be still ongoing");
+            // corrupt the Ack
+            m_apErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+            const auto txDuration =
+                WifiPhy::CalculateTxDuration(psdu, txVector, m_staMac->GetWifiPhy()->GetPhyBand());
+            m_lastTxEnd = Simulator::Now() + txDuration;
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_END,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            auto txopStartTime = m_apMac->GetQosTxop(AC_BE)->GetTxopStartTime(SINGLE_LINK_OP_ID);
+            NS_TEST_ASSERT_MSG_EQ(txopStartTime.has_value(), true, "No TXOP ongoing at the AP");
+            NS_TEST_EXPECT_MSG_EQ(*txopStartTime,
+                                  m_txopStartTime,
+                                  "Expected TXOP to be still ongoing");
+            const auto now = Simulator::Now();
+            NS_TEST_EXPECT_MSG_EQ(now,
+                                  m_lastTxEnd + m_apMac->GetWifiPhy()->GetPifs(),
+                                  "Transmission is not resumed after a PIFS");
+
+            const auto txDuration =
+                WifiPhy::CalculateTxDuration(psdu, txVector, m_staMac->GetWifiPhy()->GetPhyBand());
+            m_lastTxEnd = now + txDuration;
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_RTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMac->GetAddress(),
+                                  "RTS not addressed to the STA");
+            auto txopStartTime = m_apMac->GetQosTxop(AC_BE)->GetTxopStartTime(SINGLE_LINK_OP_ID);
+            NS_TEST_ASSERT_MSG_EQ(txopStartTime.has_value(), true, "No TXOP ongoing at the AP");
+            NS_TEST_EXPECT_MSG_GT(*txopStartTime,
+                                  m_txopStartTime,
+                                  "Expected a new TXOP to be ongoing");
+            const auto phy = m_apMac->GetWifiPhy();
+            const auto aifs =
+                phy->GetSifs() +
+                m_apMac->GetQosTxop(AC_BE)->GetAifsn(SINGLE_LINK_OP_ID) * phy->GetSlot();
+            NS_TEST_EXPECT_MSG_GT_OR_EQ(Simulator::Now(),
+                                        m_lastTxEnd + aifs,
+                                        "The previous TXOP terminated, thus at least an AIFS "
+                                        "was expected before receiving a new RTS");
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_CTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_apMac->GetAddress(),
+                                  "CTS not addressed to the AP");
+        });
+
+    m_events.emplace_back(WIFI_MAC_QOSDATA);
+    m_events.emplace_back(WIFI_MAC_CTL_ACK);
+    m_events.emplace_back(WIFI_MAC_CTL_END);
+}
+
+/**
+ * @ingroup wifi-test
+ * @ingroup tests
+ *
  * @brief wifi TXOP Test Suite
  */
 class WifiTxopTestSuite : public TestSuite
@@ -1486,6 +1967,11 @@ WifiTxopTestSuite::WifiTxopTestSuite()
                 }
             }
         }
+    }
+
+    for (const auto keepProtected : {true, false})
+    {
+        AddTestCase(new PifsRecoveryTest(keepProtected), TestCase::Duration::QUICK);
     }
 }
 
