@@ -477,8 +477,11 @@ HeFrameExchangeManager::TransmissionSucceeded()
     // in the current TXOP.
     for (const auto& address : m_txTimer.GetStasExpectedToRespond())
     {
-        NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
-        m_protectedStas.erase(address);
+        if (!m_keepProtectedIfNotResponded)
+        {
+            NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
+            m_protectedStas.erase(address);
+        }
         m_sentFrameTo.erase(address);
     }
 
@@ -1365,8 +1368,11 @@ HeFrameExchangeManager::DoTbPpduTimeout(WifiPsduMap* psduMap,
         // protection is not needed in the current TXOP.
         for (const auto& address : staMissedTbPpduFrom)
         {
-            NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
-            m_protectedStas.erase(address);
+            if (!m_keepProtectedIfNotResponded)
+            {
+                NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
+                m_protectedStas.erase(address);
+            }
             m_sentFrameTo.erase(address);
         }
         if (m_protectedIfResponded)

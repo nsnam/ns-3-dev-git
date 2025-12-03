@@ -58,7 +58,17 @@ QosFrameExchangeManager::GetTypeId()
                 "non-zero TXOP limit when a single frame exchange is protected",
                 TimeValue(Time(0)),
                 MakeTimeAccessor(&QosFrameExchangeManager::m_singleExchangeProtectionSurplus),
-                MakeTimeChecker());
+                MakeTimeChecker())
+            .AddAttribute(
+                "KeepProtectedIfNotResponded",
+                "Whether a station is assumed to be still protected even if it did not reply to "
+                "a frame requiring acknowledgment. If a station is protected, subsequent "
+                "transmissions to that station in the same TXOP are not preceded by protection "
+                "mechanisms. The value of this attribute may not apply in specific cases (e.g., "
+                "EMLSR)",
+                BooleanValue(true),
+                MakeBooleanAccessor(&QosFrameExchangeManager::m_keepProtectedIfNotResponded),
+                MakeBooleanChecker());
     return tid;
 }
 
@@ -707,11 +717,14 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
     if (!m_initialFrame && m_edca->GetTxopLimit(m_linkId).IsStrictlyPositive() &&
         !m_protectSingleExchange && (m_txNav > now + pifs))
     {
-        // some STA(s) did not respond, they are no longer protected
-        for (const auto& address : m_txTimer.GetStasExpectedToRespond())
+        if (!m_keepProtectedIfNotResponded)
         {
-            NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
-            m_protectedStas.erase(address);
+            // some STA(s) did not respond, they are no longer protected
+            for (const auto& address : m_txTimer.GetStasExpectedToRespond())
+            {
+                NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
+                m_protectedStas.erase(address);
+            }
         }
 
         if (m_pifsRecovery)

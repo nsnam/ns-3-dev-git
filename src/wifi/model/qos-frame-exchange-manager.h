@@ -231,6 +231,8 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
     Time m_singleExchangeProtectionSurplus; /**< additional time to protect beyond end of the
                                                immediate frame exchange in case of non-zero TXOP
                                                limit when a single frame exchange is protected */
+    bool m_keepProtectedIfNotResponded; /**< whether a STA is assumed to be still protected even if
+                                             it did not reply to a frame requiring acknowledgment */
 
   private:
     /**

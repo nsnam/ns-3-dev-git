@@ -219,6 +219,8 @@ WifiRetransmitTest::DoSetup()
     Config::SetDefault("ns3::QosTxop::UseExplicitBarAfterMissedBlockAck",
                        BooleanValue(m_useBarAfterBaTimeout));
     Config::SetDefault("ns3::QosFrameExchangeManager::PifsRecovery", BooleanValue(m_pifsRecovery));
+    Config::SetDefault("ns3::QosFrameExchangeManager::KeepProtectedIfNotResponded",
+                       BooleanValue(false));
 
     WifiHelper wifi;
     wifi.SetStandard(m_nLinks == 1 ? WIFI_STANDARD_80211ax : WIFI_STANDARD_80211be);

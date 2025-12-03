@@ -52,6 +52,7 @@ but other contemporaneous versions may also work.
 - (wifi) Extend Thompson Sampling rate manager to support EHT rates
 - (wifi) Extend Thompson Sampling rate manager to support UHR rates
 - (wifi) Add a `BackoffMonitor` class to track changes in the backoff status of an Access Category over a link.
+- (wifi) Added the `KeepProtectedIfNotResponded` attribute to the `QosFrameExchangeManager` to configure whether a station is assumed to be still protected even if it did not reply to a frame requiring acknowledgment
 
 ### Bugs fixed
 

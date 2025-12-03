@@ -1276,6 +1276,19 @@ EhtFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         m_staMac->GetEmlsrManager()->DecrementMediumSyncDelayNTxops(m_linkId);
     }
 
+    if (m_apMac || m_adhocMac)
+    {
+        for (const auto& address : m_txTimer.GetStasExpectedToRespond())
+        {
+            if (GetWifiRemoteStationManager()->GetEmlsrEnabled(address))
+            {
+                NS_LOG_DEBUG("EMLSR client "
+                             << address << " did not respond, hence it is no longer protected");
+                m_protectedStas.erase(address);
+            }
+        }
+    }
+
     HeFrameExchangeManager::TransmissionFailed(forceCurrentCw);
 }
 
