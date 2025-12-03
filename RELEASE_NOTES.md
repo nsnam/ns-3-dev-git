@@ -66,6 +66,8 @@ but other contemporaneous versions may also work.
 - (aodv) #1409 AODV results on multi-interface nodes no longer depend on heap layout. Removing an address also erases its subnet broadcast socket from the correct map.
 - (wifi) Fixed EDCA TXNAV handling: successful transmissions update TXNAV, and failed transmissions preserve the existing deadline.
 - (wifi) PIFS recovery can be used after a data transmission fails following a successful RTS/CTS or MU-RTS/CTS exchange.
+- (wifi) PIFS recovery is done as soon as the medium is idle for a PIFS
+- (wifi) PIFS recovery requires both physical and virtual CS
 
 ## Release 3.49
 

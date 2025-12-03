@@ -140,11 +140,12 @@ QosFrameExchangeManager::PifsRecovery(bool forceCurrentCw)
     NS_ASSERT(m_edca->GetTxopStartTime(m_linkId).has_value());
 
     // Release the channel if it has not been idle for the last PIFS interval
-    m_allowedWidth = std::min(
-        m_allowedWidth,
-        m_channelAccessManager->GetLargestIdlePrimaryChannel(m_phy->GetPifs(), Simulator::Now()));
+    const auto now = Simulator::Now();
+    const auto pifs = m_channelAccessManager->GetSifs() + m_channelAccessManager->GetSlot();
+    m_allowedWidth =
+        std::min(m_allowedWidth, m_channelAccessManager->GetLargestIdlePrimaryChannel(pifs, now));
 
-    if (m_allowedWidth == MHz_u{0})
+    if ((m_allowedWidth == MHz_u{0}) || (m_navEnd > now - pifs))
     {
         // PIFS recovery failed, TXOP is terminated
         auto edca = m_edca;
