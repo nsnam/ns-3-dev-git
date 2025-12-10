@@ -173,7 +173,56 @@ QosFrameExchangeManager::PifsRecovery(bool forceCurrentCw)
     }
     else
     {
+        NotifyTxopResumedUponPifsRecovery();
         StartTransmission();
+    }
+}
+
+void
+QosFrameExchangeManager::NotifyTxopResumedUponPifsRecovery()
+{
+    NS_LOG_FUNCTION(this);
+
+    // check if the STA(s) that did not respond shall be kept protected
+    for (const auto& address : m_txTimer.GetStasLeftToRespond())
+    {
+        HandleStaOnTxopResumedUponPifsRecovery(address);
+    }
+}
+
+void
+QosFrameExchangeManager::HandleStaOnTxopResumedUponPifsRecovery(Mac48Address address)
+{
+    NS_LOG_FUNCTION(this << address);
+
+    if (!m_keepProtectedIfNotResponded)
+    {
+        NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
+        m_protectedStas.erase(address);
+    }
+}
+
+void
+QosFrameExchangeManager::NotifyBackoffInvokedAfterTxFailure()
+{
+    NS_LOG_FUNCTION(this);
+
+    // check if the STA(s) that did not respond shall be kept protected
+    for (const auto& address : m_txTimer.GetStasLeftToRespond())
+    {
+        HandleStaOnBackoffInvokedAfterTxFailure(address);
+    }
+}
+
+void
+QosFrameExchangeManager::HandleStaOnBackoffInvokedAfterTxFailure(Mac48Address address)
+{
+    NS_LOG_FUNCTION(this << address);
+
+    if (!m_keepProtectedIfNotResponded)
+    {
+        NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
+        m_protectedStas.erase(address);
     }
 }
 
@@ -723,16 +772,6 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
     if (!m_initialFrame && m_edca->GetTxopLimit(m_linkId).IsStrictlyPositive() &&
         !m_protectSingleExchange && (m_txNav > now + pifs))
     {
-        if (!m_keepProtectedIfNotResponded)
-        {
-            // some STA(s) did not respond, they are no longer protected
-            for (const auto& address : m_txTimer.GetStasLeftToRespond())
-            {
-                NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
-                m_protectedStas.erase(address);
-            }
-        }
-
         if (m_pifsRecovery)
         {
             // After a valid response to the initial frame of a TXOP, if the Duration/ID field is
@@ -763,6 +802,7 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
             // requests channel access if needed,
             NS_LOG_DEBUG("TX of a non-initial frame of a TXOP failed: invoke backoff");
             m_edca->Txop::NotifyChannelReleased(m_linkId);
+            NotifyBackoffInvokedAfterTxFailure();
             // CW and QSRC shall be updated in this case (see Section 10.23.2.2 of 802.11-2020)
             if (!forceCurrentCw)
             {

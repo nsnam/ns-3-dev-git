@@ -1282,6 +1282,61 @@ EhtFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
 }
 
 void
+EhtFrameExchangeManager::HandleStaOnTxopResumedUponPifsRecovery(Mac48Address address)
+{
+    NS_LOG_FUNCTION(this << address);
+
+    if (m_apMac || m_adhocMac)
+    {
+        const auto now = Simulator::Now();
+        const auto sinceLastTxEnd = now - m_channelAccessManager->GetLastTxEnd();
+        // if the medium has been idle since the end of last TX, it's very likely that the receiver
+        // did not send any response
+        const auto noResponse =
+            sinceLastTxEnd.IsStrictlyPositive() &&
+            (m_channelAccessManager->GetLargestIdlePrimaryChannel(sinceLastTxEnd, now) > MHz_u{0});
+
+        if (GetWifiRemoteStationManager()->GetEmlsrEnabled(address))
+        {
+            if (noResponse)
+            {
+                // If the EMLSR client did not send any response, it started switching back to
+                // listening operation (at the latest) at the end of the last PPDU sent to it
+                NS_LOG_DEBUG("Missed RXSTART indication, EMLSR client "
+                             << address << " switched back " << sinceLastTxEnd << " ago");
+                EmlsrSwitchToListening(address, sinceLastTxEnd * (-1));
+            }
+            // in any case, EMLSR clients shall be considered unprotected when resuming a TXOP
+            // after PIFS recovery
+            m_protectedStas.erase(address);
+            // the given STA is an EMLSR client and it has been handled
+            return;
+        }
+    }
+
+    HeFrameExchangeManager::HandleStaOnTxopResumedUponPifsRecovery(address);
+}
+
+void
+EhtFrameExchangeManager::HandleStaOnBackoffInvokedAfterTxFailure(Mac48Address address)
+{
+    NS_LOG_FUNCTION(this << address);
+
+    if ((m_apMac || m_adhocMac) && GetWifiRemoteStationManager()->GetEmlsrEnabled(address))
+    {
+        NS_LOG_DEBUG("Start transition delay for EMLSR client " << address);
+        EmlsrSwitchToListening(address, Time{0});
+        // in any case, EMLSR clients shall be considered unprotected when invoking the
+        // backoff procedure in the attempt to resume a TXOP
+        m_protectedStas.erase(address);
+        // the given STA is an EMLSR client and it has been handled
+        return;
+    }
+
+    HeFrameExchangeManager::HandleStaOnBackoffInvokedAfterTxFailure(address);
+}
+
+void
 EhtFrameExchangeManager::NotifyChannelReleased(ChannelReleaseReason reason)
 {
     NS_LOG_FUNCTION(this << reason);

@@ -655,13 +655,13 @@ EmlsrDlTxopTest::CheckResults()
      *                   │CTS│       │BA│
      *                   └───┘       └──┘        AP continues the TXOP     A switches to listening
      *                                             after PIFS recovery      after transition delay
-     *                                (A does not switch to listening)│              │
-     *                                 ┌─────┐    ┌───┐     ┌─────┐   │          ┌───┐
-     *                                 │QoS z│    │MU │     │QoS x│   │ ┌───┐    │CF-│
-     *  [link 1]                       │ to C│    │RTS│     │ to A│   │ │BAR│    │End│
-     *  ───────────────────────────────┴─────┴┬──┬┴───┴┬───┬┴─────┴┬──┬─┴───┴┬──┬┴───┴─────
-     *                                        │BA│     │CTS│       │BA│      │BA│
-     *                                        └──┘     └───┘       └──x      └──┘
+     *                                (A does not switch to listening)│                        │
+     *                                 ┌─────┐    ┌───┐     ┌─────┐   │ ┌───┐              ┌───┐
+     *                                 │QoS z│    │MU │     │QoS x│   │ │MU │     ┌───┐    │CF-│
+     *  [link 1]                       │ to C│    │RTS│     │ to A│   │ │RTS│     │BAR│    │End│
+     *  ───────────────────────────────┴─────┴┬──┬┴───┴┬───┬┴─────┴┬──┬─┴───┴┬───┬┴───┴┬──┬┴───┴───
+     *                                        │BA│     │CTS│       │BA│      │CTS│     │BA│
+     *                                        └──┘     └───┘       └──x      └───┘     └──┘
      */
     if (m_nEmlsrStations == 2 && m_apMac->GetNLinks() == m_emlsrLinks.size())
     {
@@ -772,18 +772,34 @@ EmlsrDlTxopTest::CheckResults()
                                                                            bAckRespIt->txVector,
                                                                            phy->GetPhyBand());
 
-        auto bAckReqIt = std::next(bAckRespIt);
-        NS_TEST_EXPECT_MSG_GT_OR_EQ(bAckReqIt->startTx,
+        // the frame exchange after PIFS must start with an ICF
+        auto exchangeAfterPifsIt = std::next(thirdExchangeIt);
+        NS_TEST_ASSERT_MSG_EQ((exchangeAfterPifsIt != frameExchanges.at(thirdExchangeStaId).cend()),
+                              true,
+                              "Expected a frame exchange after PIFS recovery");
+
+        NS_TEST_EXPECT_MSG_EQ(IsTrigger(exchangeAfterPifsIt->front()->psduMap),
+                              true,
+                              "Expected an MU-RTS TF as ICF after PIFS recovery");
+
+        auto icfAfterPifsIt = exchangeAfterPifsIt->front();
+        NS_TEST_ASSERT_MSG_EQ((icfAfterPifsIt != m_txPsdus.cend()),
+                              true,
+                              "Expected an ICF after PIFS recovery");
+        NS_TEST_EXPECT_MSG_GT_OR_EQ(icfAfterPifsIt->startTx,
                                     bAckRespTxEnd + phy->GetPifs(),
                                     "Transmission started less than a PIFS after BlockAck");
-        NS_TEST_EXPECT_MSG_LT(bAckReqIt->startTx,
-                              bAckRespTxEnd + phy->GetPifs() +
-                                  MicroSeconds(1) /* propagation delay upper bound */,
+        NS_TEST_EXPECT_MSG_LT(icfAfterPifsIt->startTx,
+                              bAckRespTxEnd + phy->GetPifs() + MAX_PROPAGATION_DELAY,
                               "Transmission started too much time after BlockAck");
 
-        NS_TEST_EXPECT_MSG_EQ(bAckReqIt->psduMap.cbegin()->second->GetHeader(0).IsBlockAckReq(),
+        NS_TEST_ASSERT_MSG_EQ((std::next(icfAfterPifsIt, 2) != m_txPsdus.cend()),
                               true,
-                              "Expected a BlockAck request in the fourth frame exchange");
+                              "Expected two more frames after ICF following PIFS recovery");
+        NS_TEST_EXPECT_MSG_EQ(
+            std::next(icfAfterPifsIt, 2)->psduMap.cbegin()->second->GetHeader(0).IsBlockAckReq(),
+            true,
+            "Expected a BlockAck request in the fourth frame exchange");
 
         // we are done with processing the frame exchanges, remove them (two frame exchanges
         // per EMLSR client, plus the last one)
@@ -791,6 +807,7 @@ EmlsrDlTxopTest::CheckResults()
         frameExchanges.at(0).pop_front();
         frameExchanges.at(1).pop_front();
         frameExchanges.at(1).pop_front();
+        frameExchanges.at(thirdExchangeStaId).pop_front();
     }
 
     /**

@@ -207,6 +207,8 @@ class WIFI_EXPORT EhtFrameExchangeManager : public HeFrameExchangeManager
     void BlockAcksInTbPpduTimeout(WifiPsduMap* psduMap, std::size_t nSolicitedStations) override;
     void ProtectionCompleted() override;
     void PrepareFrameToSend(Ptr<WifiMpdu> peekedItem) override;
+    void HandleStaOnTxopResumedUponPifsRecovery(Mac48Address address) override;
+    void HandleStaOnBackoffInvokedAfterTxFailure(Mac48Address address) override;
 
     /**
      * This function is expected to be called when the AP is starting a frame exchange and checks

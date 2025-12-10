@@ -181,6 +181,32 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
     void PifsRecovery(bool forceCurrentCw);
 
     /**
+     * Notify that the ongoing TXOP is being resumed after PIFS recovery.
+     */
+    virtual void NotifyTxopResumedUponPifsRecovery();
+
+    /**
+     * Handle the given STA (that did not respond) when the ongoing TXOP is being resumed after PIFS
+     * recovery.
+     *
+     * @param address the MAC address  of the given STA
+     */
+    virtual void HandleStaOnTxopResumedUponPifsRecovery(Mac48Address address);
+
+    /**
+     * Notify that backoff procedure has been invoked after a TX failure.
+     */
+    virtual void NotifyBackoffInvokedAfterTxFailure();
+
+    /**
+     * Handle the given STA (that did not respond) when the backoff procedure has been invoked after
+     * a TX failure.
+     *
+     * @param address the MAC address  of the given STA
+     */
+    virtual void HandleStaOnBackoffInvokedAfterTxFailure(Mac48Address address);
+
+    /**
      * Send a CF-End frame to indicate the completion of the TXOP, provided that
      * the remaining duration is long enough to transmit this frame.
      *
