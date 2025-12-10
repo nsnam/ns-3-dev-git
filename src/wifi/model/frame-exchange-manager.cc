@@ -30,6 +30,26 @@ NS_LOG_COMPONENT_DEFINE("FrameExchangeManager");
 
 NS_OBJECT_ENSURE_REGISTERED(FrameExchangeManager);
 
+std::ostream&
+operator<<(std::ostream& os, FrameExchangeManager::ChannelReleaseReason reason)
+{
+    using enum FrameExchangeManager::ChannelReleaseReason;
+    switch (reason)
+    {
+    case PIFS_RECOVERY_FAILED:
+        return os << "PIFS_RECOVERY_FAILED";
+    case INSUFFICIENT_TIME_FOR_CF_END:
+        return os << "INSUFFICIENT_TIME_FOR_CF_END";
+    case PIFS_RECOVERY_CANCELLED:
+        return os << "PIFS_RECOVERY_CANCELLED";
+    case OTHER:
+        return os << "OTHER";
+    default:
+        NS_ABORT_MSG("UNKNOWN(" << +static_cast<uint8_t>(reason) << ')');
+        return os;
+    }
+}
+
 TypeId
 FrameExchangeManager::GetTypeId()
 {
@@ -398,7 +418,7 @@ FrameExchangeManager::StartTransmission(Ptr<Txop> dcf, MHz_u allowedWidth)
     if (!mpdu)
     {
         NS_LOG_DEBUG("Queue empty");
-        NotifyChannelReleased();
+        NotifyChannelReleased(ChannelReleaseReason::OTHER);
         return false;
     }
 
@@ -1129,7 +1149,7 @@ FrameExchangeManager::TransmissionSucceeded()
     }
     else
     {
-        NotifyChannelReleased();
+        NotifyChannelReleased(ChannelReleaseReason::OTHER);
     }
 }
 
@@ -1143,11 +1163,11 @@ FrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
     }
     m_sentFrameTo.clear();
     // A non-QoS station always releases the channel upon a transmission failure
-    NotifyChannelReleased();
+    NotifyChannelReleased(ChannelReleaseReason::OTHER);
 }
 
 void
-FrameExchangeManager::NotifyChannelReleased()
+FrameExchangeManager::NotifyChannelReleased(ChannelReleaseReason /* reason */)
 {
     NS_LOG_FUNCTION(this);
     if (m_dcf)

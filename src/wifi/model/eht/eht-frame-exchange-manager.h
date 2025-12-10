@@ -187,7 +187,7 @@ class WIFI_EXPORT EhtFrameExchangeManager : public HeFrameExchangeManager
     bool StartFrameExchange() override;
     void TransmissionSucceeded() override;
     void TransmissionFailed(bool forceCurrentCw = false) override;
-    void NotifyChannelReleased() override;
+    void NotifyChannelReleased(ChannelReleaseReason reason) override;
     void PreProcessFrame(Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector) override;
     void PostProcessFrame(Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector) override;
     void ReceiveMpdu(Ptr<const WifiMpdu> mpdu,

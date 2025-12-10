@@ -307,7 +307,7 @@ HeFrameExchangeManager::ProtectionCompleted()
                     SendCfEndIfNeeded();
                     return;
                 }
-                NotifyChannelReleased();
+                NotifyChannelReleased(ChannelReleaseReason::OTHER);
                 return;
             }
         }

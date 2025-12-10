@@ -57,6 +57,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) A successful RTS/CTS or MU-RTS/CTS exchange counts as the initial exchange of an EDCA TXOP. A failure of the following data transmission can therefore trigger PIFS recovery when the other recovery conditions are met.
 * (wifi) With `KeepProtectedIfNotResponded` enabled by default, QoS stations retain protection for nonresponding peers when continuing a TXOP after PIFS recovery or backoff. Set it to `false` to restore the previous behavior. EMLSR clients that miss a response still lose protection in these cases.
 * (wifi) Main PHY of an EMLSR client is not requested to switch to an auxiliary link if the aux PHY is not in IDLE state or it is receiving the PHY header of a PPDU
+* (wifi) AP MLDs start the EMLSR transition delay based on whether the medium was idle after the failed frame and on the outcome of PIFS recovery
 
 ## Changes from ns-3.48 to ns-3.49
 

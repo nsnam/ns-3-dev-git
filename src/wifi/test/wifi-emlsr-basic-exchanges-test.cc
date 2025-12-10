@@ -655,13 +655,13 @@ EmlsrDlTxopTest::CheckResults()
      *                   │CTS│       │BA│
      *                   └───┘       └──┘        AP continues the TXOP     A switches to listening
      *                                             after PIFS recovery      after transition delay
-     *                                                                │                       │
-     *                                 ┌─────┐    ┌───┐     ┌─────┐   │┌───┐              ┌───┐
-     *                                 │QoS z│    │MU │     │QoS x│   ││MU │     ┌───┐    │CF-│
-     *  [link 1]                       │ to C│    │RTS│     │ to A│   ││RTS│     │BAR│    │End│
-     *  ───────────────────────────────┴─────┴┬──┬┴───┴┬───┬┴─────┴┬──┬┴───┴┬───┬┴───┴┬──┬┴───┴─
-     *                                        │BA│     │CTS│       │BA│     │CTS│     │BA│
-     *                                        └──┘     └───┘       └──x     └───┘     └──┘
+     *                                (A does not switch to listening)│              │
+     *                                 ┌─────┐    ┌───┐     ┌─────┐   │          ┌───┐
+     *                                 │QoS z│    │MU │     │QoS x│   │ ┌───┐    │CF-│
+     *  [link 1]                       │ to C│    │RTS│     │ to A│   │ │BAR│    │End│
+     *  ───────────────────────────────┴─────┴┬──┬┴───┴┬───┬┴─────┴┬──┬─┴───┴┬──┬┴───┴─────
+     *                                        │BA│     │CTS│       │BA│      │BA│
+     *                                        └──┘     └───┘       └──x      └──┘
      */
     if (m_nEmlsrStations == 2 && m_apMac->GetNLinks() == m_emlsrLinks.size())
     {
@@ -759,39 +759,28 @@ EmlsrDlTxopTest::CheckResults()
                                     secondQosTxEnd + m_transitionDelay.at(thirdExchangeStaId),
                                     "Transmission started before transition delay");
 
-        // the BlockAck of the third frame exchange is not received correctly, so there should be
-        // another frame exchange
-        NS_TEST_EXPECT_MSG_EQ((thirdExchangeIt != frameExchanges.at(thirdExchangeStaId).end()),
-                              true,
-                              "Expected a fourth frame exchange");
-        auto fourthExchangeIt = std::next(thirdExchangeIt);
-
-        // the fourth frame exchange is protected by MU-RTS
-        NS_TEST_EXPECT_MSG_EQ(IsTrigger(fourthExchangeIt->front()->psduMap),
-                              true,
-                              "Expected an MU-RTS as ICF for the fourth frame exchange sequence");
-
-        bAckRespIt = std::prev(fourthExchangeIt->front());
+        // the BlockAck of the third frame exchange is not received correctly, the AP attempts a
+        // PIFS recovery and transmits (a BlockAckReq) after a PIFS. The EMLSR client starts
+        // receiving a BlockAckReq while waiting for the next frame after having transmitted the
+        // BlockAck, thus it will not switch to listening.
+        bAckRespIt = std::next(thirdExchangeIt->back());
         NS_TEST_EXPECT_MSG_EQ(bAckRespIt->psduMap.cbegin()->second->GetHeader(0).IsBlockAck(),
                               true,
-                              "Expected a BlockAck response before the fourth frame exchange");
+                              "Expected a BlockAck response before PIFS recovery");
         auto phy = m_apMac->GetWifiPhy(bAckRespIt->linkId);
         bAckRespTxEnd = bAckRespIt->startTx + WifiPhy::CalculateTxDuration(bAckRespIt->psduMap,
                                                                            bAckRespIt->txVector,
                                                                            phy->GetPhyBand());
 
-        // the fourth frame exchange starts a PIFS after the previous one because the AP
-        // performs PIFS recovery (the initial frame in the TXOP was successfully received by
-        // a non-EMLSR client)
-        NS_TEST_EXPECT_MSG_GT_OR_EQ(fourthExchangeIt->front()->startTx,
+        auto bAckReqIt = std::next(bAckRespIt);
+        NS_TEST_EXPECT_MSG_GT_OR_EQ(bAckReqIt->startTx,
                                     bAckRespTxEnd + phy->GetPifs(),
                                     "Transmission started less than a PIFS after BlockAck");
-        NS_TEST_EXPECT_MSG_LT(fourthExchangeIt->front()->startTx,
+        NS_TEST_EXPECT_MSG_LT(bAckReqIt->startTx,
                               bAckRespTxEnd + phy->GetPifs() +
                                   MicroSeconds(1) /* propagation delay upper bound */,
                               "Transmission started too much time after BlockAck");
 
-        auto bAckReqIt = std::next(fourthExchangeIt->front(), 2);
         NS_TEST_EXPECT_MSG_EQ(bAckReqIt->psduMap.cbegin()->second->GetHeader(0).IsBlockAckReq(),
                               true,
                               "Expected a BlockAck request in the fourth frame exchange");
@@ -802,7 +791,6 @@ EmlsrDlTxopTest::CheckResults()
         frameExchanges.at(0).pop_front();
         frameExchanges.at(1).pop_front();
         frameExchanges.at(1).pop_front();
-        frameExchanges.at(thirdExchangeStaId).pop_front();
     }
 
     /**

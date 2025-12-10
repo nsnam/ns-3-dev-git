@@ -128,17 +128,23 @@ QosFrameExchangeManager::SendCfEndIfNeeded()
         WifiPhy::CalculateTxDuration(mpdu->GetSize(), cfEndTxVector, m_phy->GetPhyBand());
 
     // Send the CF-End frame if the remaining TXNAV is long enough to transmit this frame
-    if (m_txNav > Simulator::Now() + txDuration)
+    const auto remainingTxNav = m_txNav - Simulator::Now();
+    if (remainingTxNav > txDuration)
     {
         NS_LOG_DEBUG("Send CF-End frame");
         ForwardMpduDown(mpdu, cfEndTxVector);
-        Simulator::Schedule(txDuration, &QosFrameExchangeManager::NotifyChannelReleased, this);
+        Simulator::Schedule(txDuration,
+                            &QosFrameExchangeManager::NotifyChannelReleased,
+                            this,
+                            ChannelReleaseReason::OTHER);
         SetTxNavIfAcked(mpdu, txDuration);
         UpdateTxNav();
         return true;
     }
 
-    NotifyChannelReleased();
+    NotifyChannelReleased(remainingTxNav.IsStrictlyPositive()
+                              ? ChannelReleaseReason::INSUFFICIENT_TIME_FOR_CF_END
+                              : ChannelReleaseReason::OTHER);
     return false;
 }
 
@@ -159,7 +165,7 @@ QosFrameExchangeManager::PifsRecovery(bool forceCurrentCw)
     {
         // PIFS recovery failed, TXOP is terminated
         auto edca = m_edca;
-        NotifyChannelReleased();
+        NotifyChannelReleased(ChannelReleaseReason::PIFS_RECOVERY_FAILED);
         if (!forceCurrentCw)
         {
             edca->UpdateFailedCw(m_linkId);
@@ -180,7 +186,7 @@ QosFrameExchangeManager::CancelPifsRecovery()
 
     NS_LOG_DEBUG("Cancel PIFS recovery being attempted by EDCAF " << m_edca);
     m_pifsRecoveryEvent.Cancel();
-    NotifyChannelReleased();
+    NotifyChannelReleased(ChannelReleaseReason::PIFS_RECOVERY_CANCELLED);
 }
 
 bool
@@ -262,7 +268,7 @@ QosFrameExchangeManager::StartTransmission()
 
             // TXOP not even started, return false
             NS_LOG_DEBUG("No frame transmitted");
-            NotifyChannelReleased();
+            NotifyChannelReleased(ChannelReleaseReason::OTHER);
             return false;
         }
 
@@ -288,7 +294,7 @@ QosFrameExchangeManager::StartTransmission()
     }
 
     NS_LOG_DEBUG("No frame transmitted");
-    NotifyChannelReleased();
+    NotifyChannelReleased(ChannelReleaseReason::OTHER);
     return false;
 }
 
@@ -688,7 +694,7 @@ QosFrameExchangeManager::TransmissionSucceeded()
     }
     else
     {
-        NotifyChannelReleased();
+        NotifyChannelReleased(ChannelReleaseReason::OTHER);
     }
     m_initialFrame = false;
     m_sentFrameTo.clear();
@@ -775,16 +781,16 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         {
             m_edca->UpdateFailedCw(m_linkId);
         }
-        NotifyChannelReleased();
+        NotifyChannelReleased(ChannelReleaseReason::OTHER);
     }
     m_initialFrame = false;
     m_sentFrameTo.clear();
 }
 
 void
-QosFrameExchangeManager::NotifyChannelReleased()
+QosFrameExchangeManager::NotifyChannelReleased(ChannelReleaseReason reason)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << reason);
 
     NS_ASSERT_MSG(m_dcf || m_edca, "No DCF/EDCAF gained access to the channel being released");
     if (m_edca)
@@ -793,7 +799,7 @@ QosFrameExchangeManager::NotifyChannelReleased()
         m_edca = nullptr;
         m_dcf = nullptr;
     }
-    FrameExchangeManager::NotifyChannelReleased();
+    FrameExchangeManager::NotifyChannelReleased(reason);
 }
 
 void

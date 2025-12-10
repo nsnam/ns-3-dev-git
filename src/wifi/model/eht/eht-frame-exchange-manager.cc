@@ -1278,45 +1278,108 @@ EhtFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         m_staMac->GetEmlsrManager()->DecrementMediumSyncDelayNTxops(m_linkId);
     }
 
-    if (m_apMac || m_adhocMac)
-    {
-        for (const auto& address : m_txTimer.GetStasLeftToRespond())
-        {
-            if (GetWifiRemoteStationManager()->GetEmlsrEnabled(address))
-            {
-                NS_LOG_DEBUG("EMLSR client "
-                             << address << " did not respond, hence it is no longer protected");
-                m_protectedStas.erase(address);
-            }
-        }
-    }
-
     HeFrameExchangeManager::TransmissionFailed(forceCurrentCw);
 }
 
 void
-EhtFrameExchangeManager::NotifyChannelReleased()
+EhtFrameExchangeManager::NotifyChannelReleased(ChannelReleaseReason reason)
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << reason);
 
     if (m_apMac)
     {
-        // the channel has been released; if the TXNAV is still set, it means that there is not
-        // enough time left to send a CF-End. In this case, EMLSR clients wait for a slot plus the
-        // PHY RX start delay before switching back to listening operation (in this case, this
-        // function is called a SIFS after the last frame in the TXOP)
-        Time delay{0};
-        if (const auto remTxNav = GetTxNav() - Simulator::Now(); remTxNav.IsStrictlyPositive())
-        {
-            delay = Min(m_phy->GetSlot() + EMLSR_RX_PHY_START_DELAY, remTxNav);
-        }
-
+        std::set<Mac48Address> emlsrClients;
         for (const auto& address : m_protectedStas)
         {
             if (GetWifiRemoteStationManager()->GetEmlsrEnabled(address))
             {
-                EmlsrSwitchToListening(address, delay);
+                emlsrClients.emplace(address);
             }
+        }
+
+        if (emlsrClients.empty())
+        {
+            // no protected EMLSR client, nothing to do
+            HeFrameExchangeManager::NotifyChannelReleased(reason);
+            return;
+        }
+
+        const auto now = Simulator::Now();
+        Time delay{0};
+
+        if (reason != ChannelReleaseReason::PIFS_RECOVERY_FAILED &&
+            reason != ChannelReleaseReason::INSUFFICIENT_TIME_FOR_CF_END &&
+            m_txTimer.GetDelayLeft().IsZero())
+        {
+            // The channel was released at the response timer's deadline. This happens when either:
+            // (a) TX succeeded AND we do not attempt to start another frame exchange (i.e., TXOP
+            //     limit is zero OR the remaining TXOP time is <= SIFS)
+            // (b) TX failed AND PIFS recovery is not attempted (i.e., this is the TXOP initial
+            //     frame OR the TXOP limit is zero OR the TXNAV is <= now + PIFS)
+            // In case of (a), the EMLSR client just started switching back to listening operation
+            // (it detected the TXOP end because Duration/ID <= SIFS), thus delay shall remain equal
+            // to zero.
+            // Case (b) needs to be further split:
+            // (b.1) the medium has been idle since the end of last TX, therefore this is a timeout
+            //       due to missed RX-START indication. If a response was expected from an EMLSR
+            //       client, it is very likely that the EMLSR client did not receive the frame sent
+            //       to it and already started switching back (at the end of last TX, at the latest)
+            // (b.2) the medium has been busy since the end of last TX, either because the EMLSR
+            //       client(s) responded (but the AP MLD failed in correctly receiving the response)
+            //       or other client transmitted. In any case, given that TXOP limit is zero or the
+            //       TXNAV is <= now + PIFS (this cannot be the TXOP initial frame because an EMLSR
+            //       client that does not respond to the ICF is not considered protected), the EMLSR
+            //       client switches back to listening operation when the channel is idle again
+            if (!m_txTimer.GetStasLeftToRespond().empty())
+            {
+                // case (b)
+                if (const auto sinceLastTxEnd = now - m_channelAccessManager->GetLastTxEnd();
+                    sinceLastTxEnd.IsStrictlyPositive() &&
+                    (m_channelAccessManager->GetLargestIdlePrimaryChannel(sinceLastTxEnd, now) >
+                     MHz_u{0}))
+                {
+                    // case (b.1)
+                    delay = sinceLastTxEnd * (-1);
+                    NS_LOG_DEBUG("Missed RXSTART indication, EMLSR client(s) switched back "
+                                 << sinceLastTxEnd << " ago");
+                }
+                else
+                {
+                    // case (b.2)
+                    delay = m_phy->GetDelayUntilIdle();
+                    NS_LOG_DEBUG("Medium busy, EMLSR client(s) will switch back after " << delay);
+                }
+            }
+        }
+        else if (reason == ChannelReleaseReason::PIFS_RECOVERY_FAILED)
+        {
+            // (c) TX failed, PIFS recovery was attempted but it failed because the medium has not
+            //     been idle during the last PIFS interval. Most likely, the AP MLD did not receive
+            //     the RXSTART indication for the PPDU sent by the EMLSR client(s), hence the EMLSR
+            //     client switches back when it detects that no other PPDU follows the PPDU it is
+            //     transmitting
+            delay = m_phy->GetDelayUntilIdle();
+            if (GetTxNav() > now + delay + m_phy->GetSifs())
+            {
+                // the EMLSR client waits for another PPDU
+                delay += m_phy->GetSifs() + m_phy->GetSlot() + EMLSR_RX_PHY_START_DELAY;
+            }
+            NS_LOG_DEBUG("PIFS recovery failed, EMLSR client(s) will switch back after " << delay);
+        }
+        else if (reason == ChannelReleaseReason::INSUFFICIENT_TIME_FOR_CF_END)
+        {
+            // (d) the channel has been released with too little time left in the TXNAV to send
+            // a CF-End. In this case, EMLSR clients wait for a slot
+            // plus the PHY RX start delay before switching back to listening operation (in this
+            // case, this function is called a SIFS after the last frame in the TXOP)
+            NS_LOG_DEBUG(
+                "Channel released for insufficient time, wait slot plus RX PHY start delay");
+            delay = Min(m_phy->GetSlot() + EMLSR_RX_PHY_START_DELAY, GetTxNav() - now);
+        }
+
+        for (const auto& address : emlsrClients)
+        {
+            EmlsrSwitchToListening(address, delay);
         }
     }
     else if (m_staMac && m_staMac->IsEmlsrLink(m_linkId))
@@ -1328,7 +1391,7 @@ EhtFrameExchangeManager::NotifyChannelReleased()
         m_staMac->GetEmlsrManager()->NotifyTxopEnd(m_linkId, m_edca);
     }
 
-    HeFrameExchangeManager::NotifyChannelReleased();
+    HeFrameExchangeManager::NotifyChannelReleased(reason);
 }
 
 void

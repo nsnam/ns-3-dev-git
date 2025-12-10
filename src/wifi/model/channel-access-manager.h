@@ -224,6 +224,11 @@ class WIFI_EXPORT ChannelAccessManager : public Object
     Time GetNavEnd() const;
 
     /**
+     * @return the end time of the last transmission occurred/occurring on this link
+     */
+    Time GetLastTxEnd() const;
+
+    /**
      * @param qosTxop a QosTxop that needs to be disabled
      * @param duration the amount of time during which the QosTxop is disabled
      *

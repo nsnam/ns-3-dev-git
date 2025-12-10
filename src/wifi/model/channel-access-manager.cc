@@ -910,6 +910,12 @@ ChannelAccessManager::GetNavEnd() const
     return m_lastNavEnd;
 }
 
+Time
+ChannelAccessManager::GetLastTxEnd() const
+{
+    return m_lastTxEnd;
+}
+
 void
 ChannelAccessManager::UpdateBackoff()
 {

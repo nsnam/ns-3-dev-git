@@ -29,6 +29,7 @@
 
 #include <functional>
 #include <optional>
+#include <ostream>
 
 #define WIFI_FEM_NS_LOG_APPEND_CONTEXT                                                             \
     ns3LogStream << "[link=" << +m_linkId << "][mac=" << m_self << "] "
@@ -548,10 +549,30 @@ class WIFI_EXPORT FrameExchangeManager : public Object
      */
     virtual uint32_t GetPsduSize(Ptr<const WifiMpdu> mpdu, const WifiTxVector& txVector) const;
 
+    /// Reason for releasing the channel.
+    enum class ChannelReleaseReason : uint8_t
+    {
+        PIFS_RECOVERY_FAILED = 0,     //!< The medium was busy at the PIFS recovery check
+        INSUFFICIENT_TIME_FOR_CF_END, //!< The remaining TXNAV cannot accommodate CF-End
+        PIFS_RECOVERY_CANCELLED, //!< Another AC gained channel access while recovery was pending
+        OTHER                    //!< Any other reason
+    };
+
+    /**
+     * Write the channel release reason to a stream.
+     *
+     * @param os the output stream
+     * @param reason the channel release reason
+     * @return the output stream
+     */
+    friend WIFI_EXPORT std::ostream& operator<<(std::ostream& os, ChannelReleaseReason reason);
+
     /**
      * Notify the Txop that gained channel access that channel has been released.
+     *
+     * @param reason the reason for releasing the channel
      */
-    virtual void NotifyChannelReleased();
+    virtual void NotifyChannelReleased(ChannelReleaseReason reason);
 
     Ptr<Txop> m_dcf;              //!< the DCF/EDCAF that gained channel access
     WifiTxTimer m_txTimer;        //!< the timer set upon frame transmission
