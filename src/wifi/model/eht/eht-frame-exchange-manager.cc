@@ -749,14 +749,16 @@ EhtFrameExchangeManager::EmlsrSwitchToListening(Mac48Address address, const Time
         };
 
         // unblock all EMLSR links when the transition delay elapses
+        auto emlsrTransitionDelay = delay.IsNegative() ? delay : Time{0};
         auto emlCapabilities = GetWifiRemoteStationManager()->GetStationEmlCapabilities(address);
         NS_ASSERT(emlCapabilities);
-        auto endDelay = CommonInfoBasicMle::DecodeEmlsrTransitionDelay(
+        emlsrTransitionDelay += CommonInfoBasicMle::DecodeEmlsrTransitionDelay(
             emlCapabilities->get().emlsrTransitionDelay);
 
-        endDelay.IsZero() ? unblockLinks()
-                          : static_cast<void>(m_transDelayTimer[*mldAddress] =
-                                                  Simulator::Schedule(endDelay, unblockLinks));
+        emlsrTransitionDelay.IsNegative()
+            ? unblockLinks()
+            : static_cast<void>(m_transDelayTimer[*mldAddress] =
+                                    Simulator::Schedule(emlsrTransitionDelay, unblockLinks));
     };
 
     // it makes sense to check if the EMLSR client is involved in a DL TXOP on this link only if
@@ -767,8 +769,8 @@ EhtFrameExchangeManager::EmlsrSwitchToListening(Mac48Address address, const Time
     // waiting for a SIFS + slot + PHY RXSTART delay after the last frame to switch to listening
     // operations), gains channel access on this link again before starting the transition delay
     // timer and sends an ICF.
-    delay.IsZero() ? blockLinks(false)
-                   : static_cast<void>(Simulator::Schedule(delay, [=]() { blockLinks(true); }));
+    delay.IsNegative() ? blockLinks(false)
+                       : static_cast<void>(Simulator::Schedule(delay, [=]() { blockLinks(true); }));
 }
 
 void

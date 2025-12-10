@@ -143,9 +143,12 @@ class WIFI_EXPORT EhtFrameExchangeManager : public HeFrameExchangeManager
     /**
      * This method is intended to be called when an AP MLD detects that an EMLSR client previously
      * involved in the current TXOP will start waiting for the transition delay interval (to switch
-     * back to listening operation) after the given delay.
-     * This method blocks the transmissions on all the EMLSR links of the given EMLSR client until
-     * the transition delay advertised by the EMLSR client expires.
+     * back to listening operation) after the given delay. A negative delay is allowed and indicates
+     * the amount of time elapsed since the time the EMLSR client started switching back to
+     * listening operations; in this case, this amount of time is subtracted from the transition
+     * delay.
+     * This method blocks the transmissions on all the EMLSR links of the given EMLSR client
+     * until the transition delay advertised by the EMLSR client expires.
      *
      * @param address the link MAC address of the given EMLSR client
      * @param delay the given delay
