@@ -890,6 +890,11 @@ AdvancedEmlsrManager::SwitchMainPhyIfTxopGainedByAuxPhy(uint8_t linkId, AcIndex 
     NS_ASSERT_MSG(!m_auxPhyTxCapable,
                   "This function should only be called if aux PHY is not TX capable");
     auto mainPhy = GetStaMac()->GetDevice()->GetPhy(m_mainPhyId);
+    const auto auxPhy = GetStaMac()->GetWifiPhy(linkId);
+
+    NS_ASSERT_MSG(auxPhy->IsStateIdle() && !auxPhy->GetInfoIfRxingPhyHeader(),
+                  "Aux PHY link must be idle because this function is called when channel access "
+                  "is gained on the aux PHY link");
 
     if (mainPhy->IsStateSwitching() && m_mainPhySwitchInfo.to == linkId)
     {
@@ -904,7 +909,6 @@ AdvancedEmlsrManager::SwitchMainPhyIfTxopGainedByAuxPhy(uint8_t linkId, AcIndex 
 
     if (RequestMainPhyToSwitch(linkId, aci, Time{0}))
     {
-        const auto auxPhy = GetStaMac()->GetWifiPhy(linkId);
         const auto pifs = auxPhy->GetSifs() + auxPhy->GetSlot();
 
         // schedule actions to take based on CCA sensing for a PIFS
@@ -1050,6 +1054,12 @@ AdvancedEmlsrManager::SwitchMainPhyIfTxopToBeGainedByAuxPhy(uint8_t linkId,
     if (!phy || phy == mainPhy)
     {
         NS_LOG_DEBUG("No aux PHY is operating on link " << +linkId);
+        return;
+    }
+
+    if (!phy->IsStateIdle() || phy->GetInfoIfRxingPhyHeader())
+    {
+        NS_LOG_DEBUG("Aux PHY link not idle or aux PHY receiving a PHY header");
         return;
     }
 
