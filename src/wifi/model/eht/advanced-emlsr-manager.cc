@@ -1002,7 +1002,7 @@ AdvancedEmlsrManager::SwitchMainPhyIfTxopGainedByAuxPhy(uint8_t linkId, AcIndex 
     auto edca = GetStaMac()->GetQosTxop(aci);
     edca->NotifyChannelReleased(linkId); // to set access to NOT_REQUESTED_NO_BACKOFF
 
-    if (!delay.has_value())
+    if (!delay.has_value() || delay->IsZero())
     {
         NS_LOG_DEBUG("Do nothing");
         return;

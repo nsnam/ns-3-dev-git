@@ -69,6 +69,7 @@ but other contemporaneous versions may also work.
 - (wifi) PIFS recovery can be used after a data transmission fails following a successful RTS/CTS or MU-RTS/CTS exchange.
 - (wifi) PIFS recovery is done as soon as the medium is idle for a PIFS
 - (wifi) PIFS recovery requires both physical and virtual CS
+- (wifi) Avoid infinite loop in EMLSR Adv manager due to restarting access at the current time
 
 ## Release 3.49
 
