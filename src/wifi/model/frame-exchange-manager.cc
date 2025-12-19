@@ -1378,13 +1378,17 @@ FrameExchangeManager::Receive(Ptr<const WifiPsdu> psdu,
         this << psdu << rxSignalInfo << txVector << perMpduStatus.size()
              << std::all_of(perMpduStatus.begin(), perMpduStatus.end(), [](bool v) { return v; }));
 
+    const auto addr1 = psdu->GetAddr1();
+
     if (!perMpduStatus.empty())
     {
         // for A-MPDUs, we get here only once
+        if (addr1.IsGroup() || addr1 == m_self)
+        {
+            m_txTimer.GotPsdu(psdu, txVector);
+        }
         PreProcessFrame(psdu, txVector);
     }
-
-    Mac48Address addr1 = psdu->GetAddr1();
 
     if (addr1.IsGroup() || addr1 == m_self)
     {
@@ -1699,7 +1703,6 @@ FrameExchangeManager::ReceivedNormalAck(Ptr<WifiMpdu> mpdu,
 {
     Mac48Address sender = mpdu->GetHeader().GetAddr1();
     NS_LOG_DEBUG("Received ACK from=" << sender);
-    m_txTimer.GotResponseFrom(sender);
 
     NotifyReceivedNormalAck(mpdu);
 

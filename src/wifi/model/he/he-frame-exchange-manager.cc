@@ -475,7 +475,7 @@ HeFrameExchangeManager::TransmissionSucceeded()
     // A multi-user transmission may succeed even if some stations did not respond.
     // Remove such stations from the set of stations for which protection is not needed
     // in the current TXOP.
-    for (const auto& address : m_txTimer.GetStasExpectedToRespond())
+    for (const auto& address : m_txTimer.GetStasLeftToRespond())
     {
         if (!m_keepProtectedIfNotResponded)
         {
@@ -1332,7 +1332,7 @@ HeFrameExchangeManager::DoTbPpduTimeout(WifiPsduMap* psduMap,
                                         std::size_t nSolicitedStations,
                                         bool updateFailedCw)
 {
-    const auto& staMissedTbPpduFrom = m_txTimer.GetStasExpectedToRespond();
+    const auto& staMissedTbPpduFrom = m_txTimer.GetStasLeftToRespond();
     NS_LOG_FUNCTION(this << psduMap << staMissedTbPpduFrom.size() << nSolicitedStations
                          << updateFailedCw);
 
@@ -1397,7 +1397,7 @@ HeFrameExchangeManager::BlockAcksInTbPpduTimeout(WifiPsduMap* psduMap,
                m_txParams.m_acknowledgment->method == WifiAcknowledgment::DL_MU_TF_MU_BAR));
 
     // This method is called if some station(s) did not send a BlockAck frame in a TB PPDU
-    const auto& staMissedBlockAckFrom = m_txTimer.GetStasExpectedToRespond();
+    const auto& staMissedBlockAckFrom = m_txTimer.GetStasLeftToRespond();
     NS_ASSERT(!staMissedBlockAckFrom.empty());
 
     if (staMissedBlockAckFrom.size() == nSolicitedStations)
@@ -2302,7 +2302,7 @@ HeFrameExchangeManager::ReceiveMpdu(Ptr<const WifiMpdu> mpdu,
         auto acknowledgment = static_cast<WifiUlMuMultiStaBa*>(m_txParams.m_acknowledgment.get());
         std::size_t index = acknowledgment->baType.m_bitmapLen.size();
 
-        if (!m_txTimer.GetStasExpectedToRespond().contains(sender))
+        if (!m_txTimer.GetStasRequestedToRespond().contains(sender))
         {
             NS_LOG_WARN("Received a TB PPDU from an unexpected station: " << sender);
             return;
@@ -2362,10 +2362,7 @@ HeFrameExchangeManager::ReceiveMpdu(Ptr<const WifiMpdu> mpdu,
                                                     mpdu->GetHeader().GetDuration());
         }
 
-        // remove the sender from the set of stations that are expected to send a TB PPDU
-        m_txTimer.GotResponseFrom(sender);
-
-        if (m_txTimer.GetStasExpectedToRespond().empty())
+        if (m_txTimer.GetStasLeftToRespond().empty())
         {
             // we do not expect any other BlockAck frame
             m_txTimer.Cancel();
@@ -2391,7 +2388,7 @@ HeFrameExchangeManager::ReceiveMpdu(Ptr<const WifiMpdu> mpdu,
     {
         const auto& sender = hdr.GetAddr2();
 
-        if (!m_txTimer.GetStasExpectedToRespond().contains(sender))
+        if (!m_txTimer.GetStasRequestedToRespond().contains(sender))
         {
             NS_LOG_WARN("Received a TB PPDU from an unexpected station: " << sender);
             return;
@@ -2504,15 +2501,13 @@ HeFrameExchangeManager::ReceiveMpdu(Ptr<const WifiMpdu> mpdu,
                                                                m_txParams.m_txVector);
 
             // remove the sender from the set of stations that are expected to send a BlockAck
-            if (!m_txTimer.GetStasExpectedToRespond().contains(sender))
+            if (!m_txTimer.GetStasRequestedToRespond().contains(sender))
             {
                 NS_LOG_WARN("Received a BlockAck from an unexpected stations: " << sender);
                 return;
             }
 
-            m_txTimer.GotResponseFrom(sender);
-
-            if (m_txTimer.GetStasExpectedToRespond().empty())
+            if (m_txTimer.GetStasLeftToRespond().empty())
             {
                 // we do not expect any other BlockAck frame
                 m_txTimer.Cancel();
@@ -2537,7 +2532,6 @@ HeFrameExchangeManager::ReceiveMpdu(Ptr<const WifiMpdu> mpdu,
             NS_ABORT_MSG_IF(!blockAck.IsMultiSta(),
                             "A Multi-STA BlockAck is expected after a TB PPDU");
             NS_LOG_DEBUG("Received a Multi-STA BlockAck from=" << hdr.GetAddr2());
-            m_txTimer.GotResponseFrom(hdr.GetAddr2());
 
             NS_ASSERT(m_staMac && m_staMac->IsAssociated());
             if (hdr.GetAddr2() != m_bssid)
@@ -2758,7 +2752,7 @@ HeFrameExchangeManager::EndReceiveAmpdu(Ptr<const WifiPsdu> psdu,
         auto acknowledgment = static_cast<WifiUlMuMultiStaBa*>(m_txParams.m_acknowledgment.get());
         std::size_t index = acknowledgment->baType.m_bitmapLen.size();
 
-        if (!m_txTimer.GetStasExpectedToRespond().contains(sender))
+        if (!m_txTimer.GetStasRequestedToRespond().contains(sender))
         {
             NS_LOG_WARN("Received a TB PPDU from an unexpected station: " << sender);
             return;
@@ -2803,10 +2797,7 @@ HeFrameExchangeManager::EndReceiveAmpdu(Ptr<const WifiPsdu> psdu,
                                                     psdu->GetDuration());
         }
 
-        // remove the sender from the set of stations that are expected to send a TB PPDU
-        m_txTimer.GotResponseFrom(sender);
-
-        if (m_txTimer.GetStasExpectedToRespond().empty())
+        if (m_txTimer.GetStasLeftToRespond().empty())
         {
             // we do not expect any other BlockAck frame
             m_txTimer.Cancel();
@@ -2831,7 +2822,7 @@ HeFrameExchangeManager::EndReceiveAmpdu(Ptr<const WifiPsdu> psdu,
     {
         Mac48Address sender = psdu->GetAddr2();
 
-        if (!m_txTimer.GetStasExpectedToRespond().contains(sender))
+        if (!m_txTimer.GetStasRequestedToRespond().contains(sender))
         {
             NS_LOG_WARN("Received a TB PPDU from an unexpected station: " << sender);
             return;
@@ -2880,10 +2871,7 @@ HeFrameExchangeManager::ReceivedQosNullAfterBsrpTf(Mac48Address sender)
     NS_ASSERT(m_txTimer.IsRunning() &&
               m_txTimer.GetReason() == WifiTxTimer::WAIT_QOS_NULL_AFTER_BSRP_TF);
 
-    // remove the sender from the set of stations that are expected to send a TB PPDU
-    m_txTimer.GotResponseFrom(sender);
-
-    if (m_txTimer.GetStasExpectedToRespond().empty())
+    if (m_txTimer.GetStasLeftToRespond().empty())
     {
         // we do not expect any other response
         m_channelAccessManager->NotifyAckTimeoutResetNow();

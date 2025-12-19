@@ -720,7 +720,7 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         if (!m_keepProtectedIfNotResponded)
         {
             // some STA(s) did not respond, they are no longer protected
-            for (const auto& address : m_txTimer.GetStasExpectedToRespond())
+            for (const auto& address : m_txTimer.GetStasLeftToRespond())
             {
                 NS_LOG_DEBUG(address << " did not respond, hence it is no longer protected");
                 m_protectedStas.erase(address);

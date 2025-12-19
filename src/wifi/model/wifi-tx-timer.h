@@ -122,16 +122,23 @@ class WIFI_EXPORT WifiTxTimer
     void Cancel();
 
     /**
-     * Notify that a response was got from the given station.
+     * Notify the reception of a PSDU. If the timer is running and the PSDU is the expected one,
+     * the sender of the PSDU is removed from the set of stations that are left to respond.
      *
-     * @param from the MAC address of the given station
+     * @param psdu the received PSDU
+     * @param txVector the TXVECTOR used to transmit the given PSDU
      */
-    void GotResponseFrom(const Mac48Address& from);
+    void GotPsdu(Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector);
+
+    /**
+     * @return the set of stations that were requested to respond
+     */
+    const std::set<Mac48Address>& GetStasRequestedToRespond() const;
 
     /**
      * @return the set of stations that are still expected to respond
      */
-    const std::set<Mac48Address>& GetStasExpectedToRespond() const;
+    const std::set<Mac48Address>& GetStasLeftToRespond() const;
 
     /**
      * Get the remaining time until the timer will expire.
@@ -235,7 +242,9 @@ class WIFI_EXPORT WifiTxTimer
                                  callback function and arguments */
     Time m_end;             //!< the absolute time when the timer will expire
     std::set<Mac48Address>
-        m_staExpectResponseFrom; //!< the set of stations we expect to receive a response from
+        m_stasRequestedToRespond; //!< the set of stations requested to respond to a frame we sent
+    std::set<Mac48Address>
+        m_stasLeftToRespond; //!< the set of stations we still have to receive a response from
 
     /// the MPDU response timeout callback
     mutable MpduResponseTimeout m_mpduResponseTimeoutCallback;
@@ -268,7 +277,7 @@ WifiTxTimer::Set(Reason reason,
     m_timeoutEvent = Simulator::Schedule(delay, &WifiTxTimer::Expire, this);
     m_reason = reason;
     m_end = Simulator::Now() + delay;
-    m_staExpectResponseFrom = from;
+    m_stasRequestedToRespond = m_stasLeftToRespond = from;
 
     // create an event to invoke when the timer expires
     m_impl = Ptr<EventImpl>(MakeEvent<TimeoutType>(&WifiTxTimer::Timeout,

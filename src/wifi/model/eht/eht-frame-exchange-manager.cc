@@ -1029,7 +1029,7 @@ EhtFrameExchangeManager::TbPpduTimeout(WifiPsduMap* psduMap, std::size_t nSolici
 {
     NS_LOG_FUNCTION(this << psduMap << nSolicitedStations);
 
-    const auto& staMissedTbPpduFrom = m_txTimer.GetStasExpectedToRespond();
+    const auto& staMissedTbPpduFrom = m_txTimer.GetStasLeftToRespond();
     const auto crossLinkCollision = IsCrossLinkCollision(staMissedTbPpduFrom);
 
     if (staMissedTbPpduFrom.size() != nSolicitedStations)
@@ -1051,7 +1051,7 @@ EhtFrameExchangeManager::BlockAcksInTbPpduTimeout(WifiPsduMap* psduMap,
 {
     NS_LOG_FUNCTION(this << psduMap << nSolicitedStations);
 
-    const auto& staMissedTbPpduFrom = m_txTimer.GetStasExpectedToRespond();
+    const auto& staMissedTbPpduFrom = m_txTimer.GetStasLeftToRespond();
 
     if (staMissedTbPpduFrom.size() != nSolicitedStations)
     {
@@ -1278,7 +1278,7 @@ EhtFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
 
     if (m_apMac || m_adhocMac)
     {
-        for (const auto& address : m_txTimer.GetStasExpectedToRespond())
+        for (const auto& address : m_txTimer.GetStasLeftToRespond())
         {
             if (GetWifiRemoteStationManager()->GetEmlsrEnabled(address))
             {
@@ -1362,7 +1362,7 @@ EhtFrameExchangeManager::PreProcessFrame(Ptr<const WifiPsdu> psdu, const WifiTxV
             // is switching to listening operation by checking whether the AP is expecting a
             // response from it.
             if (GetWifiRemoteStationManager()->GetEmlsrEnabled(*clientIt) && !txVector.IsUlMu() &&
-                !m_txTimer.GetStasExpectedToRespond().contains(*clientIt))
+                !m_txTimer.GetStasRequestedToRespond().contains(*clientIt))
             {
                 EmlsrSwitchToListening(*clientIt, Seconds(0));
                 // this client is no longer involved in the current TXOP

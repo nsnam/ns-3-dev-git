@@ -66,6 +66,7 @@ WifiTxTimer::Expire()
     if (m_end == now)
     {
         m_impl->Invoke();
+        Cancel();
     }
     else
     {
@@ -118,19 +119,83 @@ WifiTxTimer::Cancel()
     NS_LOG_FUNCTION(this << GetReasonString(m_reason));
     m_timeoutEvent.Cancel();
     m_impl = nullptr;
-    m_staExpectResponseFrom.clear();
+    m_stasRequestedToRespond.clear();
+    m_stasLeftToRespond.clear();
 }
 
 void
-WifiTxTimer::GotResponseFrom(const Mac48Address& from)
+WifiTxTimer::GotPsdu(Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector)
 {
-    m_staExpectResponseFrom.erase(from);
+    if (!IsRunning())
+    {
+        return;
+    }
+
+    const auto& hdr = psdu->GetHeader(0);
+    Mac48Address from;
+    // Ack and CTS do not carry Addr2
+    if (!hdr.IsAck() && !hdr.IsCts())
+    {
+        from = hdr.GetAddr2();
+    }
+
+    switch (const auto reason = GetReason())
+    {
+    case WAIT_CTS:
+    case WAIT_CTS_AFTER_MU_RTS:
+        if (hdr.IsCts())
+        {
+            m_stasLeftToRespond.clear();
+        }
+        break;
+    case WAIT_NORMAL_ACK:
+    case WAIT_NORMAL_ACK_AFTER_DL_MU_PPDU:
+        if (hdr.IsAck())
+        {
+            m_stasLeftToRespond.clear();
+        }
+        break;
+    case WAIT_BLOCK_ACK:
+    case WAIT_BLOCK_ACKS_IN_TB_PPDU:
+    case WAIT_BLOCK_ACK_AFTER_TB_PPDU:
+        if (hdr.IsBlockAck())
+        {
+            m_stasLeftToRespond.erase(from);
+        }
+        break;
+    case WAIT_TB_PPDU_AFTER_BASIC_TF:
+    case WAIT_QOS_NULL_AFTER_BSRP_TF:
+        if (txVector.IsUlMu())
+        {
+            m_stasLeftToRespond.erase(from);
+        }
+        break;
+    case WAIT_DATA_AFTER_PS_POLL:
+        if (hdr.IsAck())
+        {
+            m_stasLeftToRespond.clear();
+        }
+        else
+        {
+            m_stasLeftToRespond.erase(from);
+        }
+        break;
+    default:
+        NS_ABORT_MSG("Unhandled reason: " << reason);
+        break;
+    }
 }
 
 const std::set<Mac48Address>&
-WifiTxTimer::GetStasExpectedToRespond() const
+WifiTxTimer::GetStasRequestedToRespond() const
 {
-    return m_staExpectResponseFrom;
+    return m_stasRequestedToRespond;
+}
+
+const std::set<Mac48Address>&
+WifiTxTimer::GetStasLeftToRespond() const
+{
+    return m_stasLeftToRespond;
 }
 
 Time
@@ -180,10 +245,7 @@ WifiTxTimer::FeedTraceSource(WifiPsduMap* psduMap, std::size_t nTotalStations)
 {
     if (!m_psduMapResponseTimeoutCallback.IsNull())
     {
-        m_psduMapResponseTimeoutCallback(m_reason,
-                                         psduMap,
-                                         &m_staExpectResponseFrom,
-                                         nTotalStations);
+        m_psduMapResponseTimeoutCallback(m_reason, psduMap, &m_stasLeftToRespond, nTotalStations);
     }
 }
 
