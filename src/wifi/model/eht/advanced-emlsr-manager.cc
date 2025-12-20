@@ -824,7 +824,7 @@ AdvancedEmlsrManager::RequestMainPhyToSwitch(uint8_t linkId, AcIndex aci, const 
 
     // if the AC that is about to get channel access on the aux PHY link has no frames to send on
     // that link, do not request the main PHY to switch
-    if (!GetStaMac()->GetQosTxop(aci)->HasFramesToTransmit(linkId))
+    if (!GetStaMac()->GetTxopFor(aci)->HasFramesToTransmit(linkId))
     {
         NS_LOG_DEBUG("No frames of " << aci << " to send on link " << +linkId);
         return false;
