@@ -427,6 +427,82 @@ class EmlsrIcfSentDuringMainPhySwitchTest : public EmlsrOperationsTestBase
  * @ingroup wifi-test
  * @ingroup tests
  *
+ * @brief Check ICF reception when access timeout occurs at RX end
+ *
+ * This test is added to check that the actions below do not end up in hitting an assert:
+ * - the AP MLD sends an ICF to the EMLSR client on the aux PHY link
+ * - exactly at the same time the reception of the ICF ends, ChannelAccessManager::AccessTimeout()
+ *   is executed and processed first
+ * - given that the medium is idle from now on and NSlotsLeftMinDelay is set to zero, the
+ *   NSlotsLeftAlert trace is also fired when the reception of the ICF ends, thus triggering a call
+ *   to the AdvEmlsrManager::SwitchMainPhyIfTxopToBeGainedByAuxPhy() function
+ * - RequestMainPhyToSwitch() returns true because the other link is busy for a long time due to
+ *   NAV, thus the main PHY starts switching (duration: 64us)
+ * - the reception of the ICF is then processed and the main PHY is istantaneously switched to the
+ *   aux PHY link. This causes an inconsistent state: the main PHY is actually connected to the aux
+ *   PHY link but the PHY state helper assumes that the main PHY is switching for 64 us
+ * - the CTS response to the ICF is not sent because the main PHY is assumed to be switching
+ * - Shortly afterwards, the main PHY gets channel access on the aux PHY link and transmits an RTS,
+ *   thus hitting an assert because the main PHY state is switching.
+ *
+ * This test checks that reception of the ICF is processed first, thus the EMLSR client responds to
+ * the ICF and, after the termination of the DL TXOP, gains channel access on the aux PHY link to
+ * transmit its UL data packet.
+ */
+class EmlsrAccessTimeoutOnIcfRxTest : public EmlsrOperationsTestBase
+{
+  public:
+    /// Constructor.
+    EmlsrAccessTimeoutOnIcfRxTest();
+
+  protected:
+    void DoSetup() override;
+    void DoRun() override;
+    void Transmit(Ptr<WifiMac> mac,
+                  uint8_t phyId,
+                  WifiConstPsduMap psduMap,
+                  WifiTxVector txVector,
+                  Watt_u txPower) override;
+
+    /// Insert elements in the list of expected events (transmitted frames)
+    void InsertEvents();
+
+    /// Actions and checks to perform upon the transmission of each frame
+    struct Events
+    {
+        /**
+         * Constructor.
+         *
+         * @param type the frame MAC header type
+         * @param f function to perform actions and checks
+         */
+        Events(WifiMacType type,
+               std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>&& f = {})
+            : hdrType(type),
+              func(f)
+        {
+        }
+
+        WifiMacType hdrType; ///< MAC header type of frame being transmitted
+        std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>
+            func; ///< function to perform actions and checks
+    };
+
+  private:
+    void StartTraffic() override;
+
+    bool m_setupDone{false};                    //!< whether association, BA, ... have been done
+    std::list<Events> m_events;                 //!< list of events for a test run
+    const Time m_switchDelay{MicroSeconds(64)}; //!< channel switch, padding and transition delay
+    const tid_t m_tidForMainPhyLink{3};         //!< TID that is mapped on main PHY link
+    const tid_t m_tidForAuxPhyLink{0};          //!< TID that is mapped on aux PHY link
+    const linkId_t m_auxPhyLinkId{1};           //!< ID of the aux PHY link the main PHY switches to
+};
+
+/**
+ * @ingroup wifi-test
+ * @ingroup tests
+ *
  * @brief Switch main PHY back timer test
  *
  * An AP MLD and an EMLSR client, both having 3 links, are considered in this test. Aux PHYs are

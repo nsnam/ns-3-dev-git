@@ -1063,6 +1063,48 @@ AdvancedEmlsrManager::SwitchMainPhyIfTxopToBeGainedByAuxPhy(uint8_t linkId,
         return;
     }
 
+    if (phy->GetState()->GetLastRxEndTime() == Simulator::Now())
+    {
+        // the aux PHY just finished receiving a PPDU, which may not have been processed yet. If the
+        // PPDU contained an ICF and we would request the main PHY to switch, we could end up in an
+        // inconsistent state in which the main PHY would be instantaneously connected to the aux
+        // PHY link but the PHY state helper would consider the main PHY to be in switching state
+        // (see also the EmlsrAccessTimeoutOnIcfRxTest unit test). To ensure that the reception of
+        // the PPDU is processed first, schedule now the call to
+        // DoSwitchMainPhyIfTxopToBeGainedByAuxPhy
+        Simulator::ScheduleNow([linkId, aci, delay, this] {
+            // if the PPDU causing this scheduled call was indeed an ICF, processing it may have
+            // already caused the main PHY to be (instantaneously) switched to this link; therefore,
+            // the check that the main PHY is not already operating on (or switching to) this link,
+            // performed before scheduling this call, is now stale and must be repeated here;
+            // otherwise, a redundant switch request may be issued and the main PHY switch machinery
+            // would assert because the main PHY is already on this link.
+            auto mainPhy = GetStaMac()->GetDevice()->GetPhy(m_mainPhyId);
+            auto phy = GetStaMac()->GetWifiPhy(linkId);
+
+            if (!phy || phy == mainPhy ||
+                (m_mainPhySwitchInfo.disconnected && m_mainPhySwitchInfo.to == linkId))
+            {
+                NS_LOG_DEBUG("Main PHY is already operating on (or switching to) link " << +linkId);
+                return;
+            }
+            DoSwitchMainPhyIfTxopToBeGainedByAuxPhy(linkId, aci, delay);
+        });
+    }
+    else
+    {
+        DoSwitchMainPhyIfTxopToBeGainedByAuxPhy(linkId, aci, delay);
+    }
+}
+
+void
+AdvancedEmlsrManager::DoSwitchMainPhyIfTxopToBeGainedByAuxPhy(uint8_t linkId,
+                                                              AcIndex aci,
+                                                              const Time& delay)
+{
+    NS_LOG_FUNCTION(this << linkId << aci << delay.As(Time::US));
+    auto mainPhy = GetStaMac()->GetDevice()->GetPhy(m_mainPhyId);
+
     if (!RequestMainPhyToSwitch(linkId, aci, delay))
     {
         NS_LOG_DEBUG("Chosen not to request the main PHY to switch");
@@ -1081,7 +1123,6 @@ AdvancedEmlsrManager::SwitchMainPhyIfTxopToBeGainedByAuxPhy(uint8_t linkId,
     }
 
     // switch main PHY
-
     // use aux PHY CCA (if allowed) if the backoff has already counted down to zero on the aux PHY
     // link when the main PHY completes the switch
     const auto edca = GetStaMac()->GetQosTxop(aci);

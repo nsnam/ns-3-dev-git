@@ -115,6 +115,17 @@ class WIFI_EXPORT AdvancedEmlsrManager : public DefaultEmlsrManager
     void SwitchMainPhyIfTxopToBeGainedByAuxPhy(uint8_t linkId, AcIndex aci, const Time& delay);
 
     /**
+     * This function is called by SwitchMainPhyIfTxopToBeGainedByAuxPhy() to actually decide whether
+     * to request the main PHY to switch to the given link to try to start a TXOP and, if needed,
+     * request the main PHY switch.
+     *
+     * @param linkId the ID of the given link
+     * @param aci the index of the AC that is expected to gain channel access
+     * @param delay the delay after which the given AC is expected to gain channel access
+     */
+    void DoSwitchMainPhyIfTxopToBeGainedByAuxPhy(uint8_t linkId, AcIndex aci, const Time& delay);
+
+    /**
      * This method is called when the switch main PHY back timer (which is started when the main PHY
      * switches to the link of an aux PHY that does not switch and is not TX capable) expires and
      * decides whether to delay the request to switch the main PHY back to the preferred link or to

@@ -70,6 +70,7 @@ but other contemporaneous versions may also work.
 - (wifi) PIFS recovery is done as soon as the medium is idle for a PIFS
 - (wifi) PIFS recovery requires both physical and virtual CS
 - (wifi) Avoid infinite loop in EMLSR Adv manager due to restarting access at the current time
+- (wifi) Avoid a crash occurring when the AccessTimeout function is called for an EMLSR client at the same time the ICF reception ends
 
 ## Release 3.49
 

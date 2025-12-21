@@ -1542,6 +1542,232 @@ EmlsrIcfSentDuringMainPhySwitchTest::RunOne()
         });
 }
 
+EmlsrAccessTimeoutOnIcfRxTest::EmlsrAccessTimeoutOnIcfRxTest()
+    : EmlsrOperationsTestBase("Check ICF reception when access timeout occurs at RX end")
+{
+    m_mainPhyId = 0;
+    m_linksToEnableEmlsrOn = {0, 1, 2};
+    m_nEmlsrStations = 1;
+    m_nNonEmlsrStations = 1;
+
+    // channel switch delay will be also set to 64 us
+    m_paddingDelay = {m_switchDelay};
+    m_transitionDelay = {m_switchDelay};
+    m_establishBaDl = {0, 3};
+    m_establishBaUl = {0};
+    m_duration = Seconds(0.5);
+}
+
+void
+EmlsrAccessTimeoutOnIcfRxTest::DoSetup()
+{
+    // enable RTS/CTS, so that the NAV is set on main PHY link before ICF
+    Config::SetDefault("ns3::WifiRemoteStationManager::RtsCtsThreshold", UintegerValue(0));
+    Config::SetDefault("ns3::WifiPhy::ChannelSwitchDelay", TimeValue(m_switchDelay));
+    Config::SetDefault("ns3::DefaultEmlsrManager::SwitchAuxPhy", BooleanValue(false));
+    Config::SetDefault("ns3::EmlsrManager::AuxPhyTxCapable", BooleanValue(false));
+    // set NSlotsLeft to a number of slots corresponding to a time interval that is larger than the
+    // AIFS plus the backoff (the backoff counter will be set to 0) at the EMLSR client on the aux
+    // PHY link; also, set NSlotsLeftMinDelay to zero, so that the NSlotsLeftAlert trace is fired as
+    // soon as AccessTimeout is called
+    Config::SetDefault("ns3::ChannelAccessManager::NSlotsLeft", UintegerValue(10));
+    Config::SetDefault("ns3::ChannelAccessManager::NSlotsLeftMinDelay", TimeValue(Time{0}));
+    // AP MLD transmits TID 0 on link 1 (aux PHY link) and TID 3 on link 0 (main PHY link)
+    Config::SetDefault(
+        "ns3::EhtConfiguration::TidToLinkMappingDl",
+        StringValue(std::to_string(m_tidForMainPhyLink) + " " + std::to_string(m_mainPhyId) + "; " +
+                    std::to_string(m_tidForAuxPhyLink) + " " + std::to_string(m_auxPhyLinkId)));
+    // for uplink, the EMLSR client can send frames with TID 0 on link 0 and 1
+    Config::SetDefault("ns3::EhtConfiguration::TidToLinkMappingUl",
+                       StringValue(std::to_string(m_tidForAuxPhyLink) + " " +
+                                   std::to_string(m_mainPhyId) + "," +
+                                   std::to_string(m_auxPhyLinkId)));
+
+    EmlsrOperationsTestBase::DoSetup();
+}
+
+void
+EmlsrAccessTimeoutOnIcfRxTest::Transmit(Ptr<WifiMac> mac,
+                                        uint8_t phyId,
+                                        WifiConstPsduMap psduMap,
+                                        WifiTxVector txVector,
+                                        double txPowerW)
+{
+    EmlsrOperationsTestBase::Transmit(mac, phyId, psduMap, txVector, txPowerW);
+
+    const auto psdu = psduMap.cbegin()->second;
+    const auto& hdr = psdu->GetHeader(0);
+
+    // nothing to do before setup is completed
+    if (!m_setupDone)
+    {
+        return;
+    }
+
+    auto linkId = mac->GetLinkForPhy(phyId);
+    NS_TEST_ASSERT_MSG_EQ(linkId.has_value(),
+                          true,
+                          "PHY " << +phyId << " is not operating on any link");
+
+    NS_TEST_ASSERT_MSG_EQ(m_events.empty(), false, "Transmitted an unexpected frame " << *psdu);
+
+    // check that the expected frame is being transmitted
+    NS_TEST_EXPECT_MSG_EQ(WifiMacHeader(m_events.front().hdrType).GetTypeString(),
+                          hdr.GetTypeString(),
+                          "Unexpected MAC header type for frame transmitted at time "
+                              << Simulator::Now().As(Time::US));
+    // perform actions/checks, if any
+    if (m_events.front().func)
+    {
+        m_events.front().func(psdu, txVector, linkId.value());
+    }
+
+    m_events.pop_front();
+}
+
+void
+EmlsrAccessTimeoutOnIcfRxTest::StartTraffic()
+{
+    m_setupDone = true;
+    NS_LOG_INFO("Starting test\n");
+
+    // generate three DL packets for other client on main PHY link
+    m_apMac->GetDevice()->GetNode()->AddApplication(
+        GetApplication(DOWNLINK, 1, 3, 1000, m_tidForMainPhyLink));
+    InsertEvents();
+}
+
+void
+EmlsrAccessTimeoutOnIcfRxTest::InsertEvents()
+{
+    m_events.emplace_back(
+        WIFI_MAC_CTL_RTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId, m_mainPhyId, "First RTS not sent on main PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMacs[1]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "First RTS not addressed to non-EMLSR client");
+        });
+
+    m_events.emplace_back(WIFI_MAC_CTL_CTS);
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  m_mainPhyId,
+                                  "First QoS data frame not sent on main PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMacs[1]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "First QoS data frame not addressed to non-EMLSR client");
+            // generate one DL packet for EMLSR client on aux PHY link
+            m_apMac->GetDevice()->GetNode()->AddApplication(
+                GetApplication(DOWNLINK, 0, 1, 500, m_tidForAuxPhyLink));
+        });
+
+    // ICF sent by the AP on the aux PHY link
+    m_events.emplace_back(
+        WIFI_MAC_CTL_TRIGGER,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId, 1, "Trigger Frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1().IsBroadcast(),
+                                  true,
+                                  "Incorrect receiver address for Trigger Frame");
+            // generate one UL packet from the EMLSR client once the EMLSR client detects that the
+            // medium is busy on the aux PHY link
+            Simulator::Schedule(WifiPhy::GetPreambleDetectionDuration() + MAX_PROPAGATION_DELAY,
+                                &Node::AddApplication,
+                                m_staMacs[0]->GetDevice()->GetNode(),
+                                GetApplication(UPLINK, 0, 1, 500));
+
+            const auto txDuration =
+                WifiPhy::CalculateTxDuration(psdu,
+                                             txVector,
+                                             m_apMac->GetWifiPhy(linkId)->GetPhyBand());
+            // schedule a call to AccessTimeout on the EMLSR client exactly at the same time the
+            // ICF is received (but this call to AccessTimeout will be executed first)
+            Simulator::Schedule(txDuration, [=, this] {
+                // set the backoff at the EMLSR client on the aux PHY link to 0, so that the EMLSR
+                // client starts transmitting before a channel switch delay has elapsed since the
+                // reception of the Trigger Frame
+                m_staMacs[0]->GetQosTxop(AC_BE)->StartBackoffNow(0, m_auxPhyLinkId);
+                // Change the backoff after the alert has captured the zero-backoff access
+                // delay, but before the deferred main PHY switch decision runs. By then,
+                // ICF processing has moved the main PHY onto this link. Ten slots put
+                // backoffEnd beyond now + minDelay, allowing the stale decision to request
+                // a switch to the link on which the main PHY is already operating.
+                Simulator::ScheduleNow([this] {
+                    m_staMacs[0]->GetQosTxop(AC_BE)->StartBackoffNow(10, m_auxPhyLinkId);
+                });
+                m_staMacs[0]->GetChannelAccessManager(linkId)->AccessTimeout();
+            });
+        });
+
+    // the EMLSR client correctly processes the ICF and continues the DL TXOP
+    m_events.emplace_back(WIFI_MAC_CTL_CTS);
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  +m_auxPhyLinkId,
+                                  "Second QoS data frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMacs[0]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "Second QoS data frame not addressed to EMLSR client");
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_ACK,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId, +m_auxPhyLinkId, "Expected an Ack on the aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_apMac->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "Expected an Ack for the AP MLD");
+        });
+
+    // the EMLSR client gets access on the aux PHY link (the main PHY link is still busy) and sends
+    // an RTS (because RTS/CTS is enabled, otherwise it would not be used because the main PHY is
+    // operating on the aux PHY link)
+    m_events.emplace_back(
+        WIFI_MAC_CTL_RTS,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId, +m_auxPhyLinkId, "Second RTS not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr2(),
+                                  m_staMacs[0]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "Second RTS not sent by the EMLSR client");
+        });
+
+    m_events.emplace_back(WIFI_MAC_CTL_CTS);
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  +m_auxPhyLinkId,
+                                  "Third QoS data frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr2(),
+                                  m_staMacs[0]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "Third QoS data frame not sent by the EMLSR client");
+        });
+
+    m_events.emplace_back(WIFI_MAC_CTL_ACK);
+
+    // the acknowledgment for the first QoS data frame is finally sent
+    m_events.emplace_back(WIFI_MAC_CTL_BACKRESP);
+}
+
+void
+EmlsrAccessTimeoutOnIcfRxTest::DoRun()
+{
+    Simulator::Stop(m_duration);
+    Simulator::Run();
+
+    NS_TEST_EXPECT_MSG_EQ(m_events.empty(), true, "Not all events took place");
+
+    Simulator::Destroy();
+}
+
 EmlsrSwitchMainPhyBackTest::EmlsrSwitchMainPhyBackTest()
     : EmlsrOperationsTestBase("Check handling of the switch main PHY back timer")
 {
@@ -2483,6 +2709,7 @@ WifiEmlsrLinkSwitchTestSuite::WifiEmlsrLinkSwitchTestSuite()
 
     AddTestCase(new EmlsrCheckNavAndCcaLastPifsTest(), TestCase::Duration::QUICK);
     AddTestCase(new EmlsrIcfSentDuringMainPhySwitchTest(), TestCase::Duration::QUICK);
+    AddTestCase(new EmlsrAccessTimeoutOnIcfRxTest(), TestCase::Duration::QUICK);
     AddTestCase(new EmlsrSwitchMainPhyBackTest(), TestCase::Duration::QUICK);
 
     AddTestCase(new EmlsrCcaBusyTest(MHz_u{20}), TestCase::Duration::QUICK);

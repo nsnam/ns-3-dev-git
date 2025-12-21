@@ -28,6 +28,7 @@
 
 class EmlsrUlTxopTest;
 class EmlsrCcaBusyTest;
+class EmlsrAccessTimeoutOnIcfRxTest;
 class WifiBackoffMonitorTest;
 
 namespace ns3
@@ -84,6 +85,7 @@ class WIFI_EXPORT ChannelAccessManager : public Object
     /// Allow test cases to access private members
     friend class ::EmlsrUlTxopTest;
     friend class ::EmlsrCcaBusyTest;
+    friend class ::EmlsrAccessTimeoutOnIcfRxTest;
     friend class ::WifiBackoffMonitorTest;
 
   public:
