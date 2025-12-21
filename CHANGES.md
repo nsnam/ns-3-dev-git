@@ -58,6 +58,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) With `KeepProtectedIfNotResponded` enabled by default, QoS stations retain protection for nonresponding peers when continuing a TXOP after PIFS recovery or backoff. Set it to `false` to restore the previous behavior. EMLSR clients that miss a response still lose protection in these cases.
 * (wifi) Main PHY of an EMLSR client is not requested to switch to an auxiliary link if the aux PHY is not in IDLE state or it is receiving the PHY header of a PPDU
 * (wifi) AP MLDs start the EMLSR transition delay based on whether the medium was idle after the failed frame and on the outcome of PIFS recovery
+* (wifi) A PHY configured with a reduced maximum modulation class can detect higher-modulation PPDUs of its configured Wi-Fi standard and decode their supported header fields. At the first unsupported field, it reports `DETECTED_UNSUPPORTED_MODULATION` via `PhyRxPpduDrop` and via `PhyRxDrop` for an addressed PSDU. It also fires `PhyRxPayloadBegin` with zero payload duration and keeps CCA busy through the end of the PPDU. `WifiPhy::SetMaxModulationClassSupported()` caps the requested class at the maximum for the configured Wi-Fi standard.
 
 ## Changes from ns-3.48 to ns-3.49
 

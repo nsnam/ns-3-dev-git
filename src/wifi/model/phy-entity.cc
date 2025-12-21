@@ -182,6 +182,30 @@ PhyEntity::GetNextField(WifiPpduField currentField, WifiPreamble preamble) const
     return WifiPpduField::WIFI_PPDU_FIELD_PREAMBLE; // Silence compiler warning
 }
 
+bool
+PhyEntity::CanDecodeNextField(WifiPpduField nextField, WifiModulationClass modClass) const
+{
+    if (modClass <= m_wifiPhy->m_maxModClassSupported)
+    {
+        return true;
+    }
+
+    // the modulation class of the PPDU being received is more recent than the maximum supported one
+    auto phyEntity = WifiPhy::GetStaticPhyEntity(m_wifiPhy->m_maxModClassSupported);
+    const auto& ppduFormats = phyEntity->GetPpduFormats();
+
+    // check if the next field is present in one of the PPDU formats of the maximum supported
+    // modulation class
+    for (const auto& [format, fields] : ppduFormats)
+    {
+        if (std::find(fields.cbegin(), fields.cend(), nextField) != fields.cend())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 Time
 PhyEntity::GetDuration(WifiPpduField field, const WifiTxVector& txVector) const
 {
@@ -304,49 +328,54 @@ PhyEntity::EndReceiveField(WifiPpduField field, Ptr<Event> event)
     NS_LOG_FUNCTION(this << field << *event);
     NS_ASSERT(m_wifiPhy); // no sense if no owner WifiPhy instance
     NS_ASSERT(m_wifiPhy->m_endPhyRxEvent.IsExpired());
-    PhyFieldRxStatus status = DoEndReceiveField(field, event);
-    const auto& txVector = event->GetPpdu()->GetTxVector();
-    if (status.isSuccess) // move to next field if reception succeeded
+    auto status = DoEndReceiveField(field, event);
+    auto ppdu = event->GetPpdu();
+    const auto& txVector = ppdu->GetTxVector();
+    if (status.isSuccess)
     {
-        StartReceiveField(GetNextField(field, txVector.GetPreambleType()), event);
-    }
-    else
-    {
-        Ptr<const WifiPpdu> ppdu = event->GetPpdu();
-        switch (status.actionIfFailure)
+        if (const auto nextField = GetNextField(field, txVector.GetPreambleType());
+            CanDecodeNextField(nextField, ppdu->GetModulation()))
         {
-        case ABORT:
-            // Abort reception, but consider medium as busy
-            AbortCurrentReception(status.reason);
-            if (event->GetEndTime() > (Simulator::Now() + m_state->GetDelayUntilIdle()))
-            {
-                m_wifiPhy->SwitchMaybeToCcaBusy(ppdu);
-            }
-            break;
-        case DROP:
-            // Notify drop, keep in CCA busy, and perform same processing as IGNORE case
-            if (status.reason == FILTERED)
-            {
-                // PHY-RXSTART is immediately followed by PHY-RXEND (Filtered)
-                m_wifiPhy->m_phyRxPayloadBeginTrace(
-                    txVector,
-                    NanoSeconds(0)); // this callback (equivalent to PHY-RXSTART primitive) is also
-                                     // triggered for filtered PPDUs
-            }
-            m_wifiPhy->NotifyRxPpduDrop(ppdu, status.reason);
-            m_wifiPhy->NotifyCcaBusy(ppdu, GetRemainingDurationAfterField(ppdu, field));
-        // no break
-        case IGNORE:
-            // Keep in Rx state and reset at end
-            m_endRxPayloadEvents.push_back(
-                Simulator::Schedule(GetRemainingDurationAfterField(ppdu, field),
-                                    &PhyEntity::ResetReceive,
-                                    this,
-                                    event));
-            break;
-        default:
-            NS_FATAL_ERROR("Unknown action in case of failure");
+            // move to next field if reception succeeded
+            StartReceiveField(nextField, event);
+            return;
         }
+        status = PhyFieldRxStatus(false, DETECTED_UNSUPPORTED_MODULATION, DROP);
+    }
+
+    switch (status.actionIfFailure)
+    {
+    case ABORT:
+        // Abort reception, but consider medium as busy
+        AbortCurrentReception(status.reason);
+        if (event->GetEndTime() > (Simulator::Now() + m_state->GetDelayUntilIdle()))
+        {
+            m_wifiPhy->SwitchMaybeToCcaBusy(ppdu);
+        }
+        break;
+    case DROP:
+        // Notify drop, keep in CCA busy, and perform same processing as IGNORE case
+        if ((status.reason == FILTERED) || (status.reason == DETECTED_UNSUPPORTED_MODULATION))
+        {
+            // PHY-RXSTART is immediately followed by PHY-RXEND (Filtered)
+            m_wifiPhy->m_phyRxPayloadBeginTrace(
+                txVector,
+                NanoSeconds(0)); // this callback (equivalent to PHY-RXSTART primitive) is also
+                                 // triggered for filtered PPDUs
+        }
+        m_wifiPhy->NotifyRxPpduDrop(ppdu, status.reason);
+        m_wifiPhy->NotifyCcaBusy(ppdu, GetRemainingDurationAfterField(ppdu, field));
+        [[fallthrough]];
+    case IGNORE:
+        // Keep in Rx state and reset at end
+        m_endRxPayloadEvents.push_back(
+            Simulator::Schedule(GetRemainingDurationAfterField(ppdu, field),
+                                &PhyEntity::ResetReceive,
+                                this,
+                                event));
+        break;
+    default:
+        NS_FATAL_ERROR("Unknown action in case of failure");
     }
 }
 

@@ -5208,6 +5208,193 @@ class TestPpduArrivalAtRxEnd : public WifiPhyReceptionTest
  * @ingroup wifi-test
  * @ingroup tests
  *
+ * @brief This test verifies that receive operations are carried out correctly when a maximum
+ * supported modulation class is configured. Specifically, a TX PHY sends a packet using a given
+ * WifiMode and preamble type and an RX PHY, for which a maximum supported modulation class is
+ * configured, receives the packet. This test checks that either the whole packet is successfully
+ * received or the reception is aborted after the PHY header fields that the RX PHY is able to
+ * decode based on the maximum supported modulation class.
+ */
+class MaxModClassSupportedTest : public TestCase
+{
+  public:
+    /// @brief test input parameters
+    struct InputParams
+    {
+        WifiStandard standard{WIFI_STANDARD_UNSPECIFIED};          ///< TX and RX device standard
+        WifiModulationClass rxMaxModClass{WIFI_MOD_CLASS_UNKNOWN}; ///< max modulation class
+                                                                   ///< supported by the RX device
+        std::string ppduMode;                          ///< WifiMode used to transmit the PPDU
+        WifiPreamble ppduPreamble{WIFI_PREAMBLE_LONG}; ///< PPDU preamble type
+    };
+
+    /**
+     * Constructor
+     *
+     * @param inputParams test input parameters
+     * @param expectedDropDelay the expected delay after which the PHY decides to drop the packet
+     *                          and stop processing it
+     */
+    MaxModClassSupportedTest(const InputParams& inputParams,
+                             const std::optional<Time>& expectedDropDelay);
+
+  protected:
+    void DoSetup() override;
+    void DoTeardown() override;
+
+  private:
+    /**
+     * RX dropped function
+     * @param p the packet
+     * @param reason the reason to drop the packet
+     */
+    void PhyDropTraceSink(Ptr<const Packet> p, WifiPhyRxfailureReason reason);
+
+    /**
+     * Send function (the TX PHY sends a single packet)
+     */
+    void Send() const;
+
+    /**
+     * Check simulation results
+     */
+    void CheckResults();
+
+    void DoRun() override;
+
+    Ptr<SpectrumWifiPhy> m_txPhy; ///< transmit PHY
+    Ptr<SpectrumWifiPhy> m_rxPhy; ///< receive PHY
+
+    InputParams m_inputParams;               ///< test input parameters
+    std::optional<Time> m_expectedDropDelay; ///< expected drop delay
+    std::optional<Time> m_observedDropDelay; ///< observed drop delay
+};
+
+MaxModClassSupportedTest::MaxModClassSupportedTest(const InputParams& inputParams,
+                                                   const std::optional<Time>& expectedDropDelay)
+    : TestCase("Test for correct max modulation class supported setting"),
+      m_inputParams(inputParams),
+      m_expectedDropDelay(expectedDropDelay)
+{
+}
+
+void
+MaxModClassSupportedTest::DoSetup()
+{
+    NS_LOG_FUNCTION(this);
+    auto channel = CreateObject<SingleModelSpectrumChannel>();
+
+    auto node = CreateObject<Node>();
+    auto txDev = CreateObject<WifiNetDevice>();
+    m_txPhy = CreateObject<SpectrumWifiPhy>();
+    m_txPhy->SetDevice(txDev);
+    m_txPhy->SetTxPowerStart(dBm_u{20});
+    m_txPhy->SetTxPowerEnd(dBm_u{20});
+
+    auto nodeRx = CreateObject<Node>();
+    auto rxDev = CreateObject<WifiNetDevice>();
+    m_rxPhy = CreateObject<SpectrumWifiPhy>();
+    m_rxPhy->SetDevice(rxDev);
+    m_rxPhy->SetTxPowerStart(dBm_u{20});
+    m_rxPhy->SetTxPowerEnd(dBm_u{20});
+
+    auto interferenceTx = CreateObject<InterferenceHelper>();
+    m_txPhy->SetInterferenceHelper(interferenceTx);
+    auto errorTx = CreateObject<NistErrorRateModel>();
+    m_txPhy->SetErrorRateModel(errorTx);
+
+    auto interferenceRx = CreateObject<InterferenceHelper>();
+    m_rxPhy->SetInterferenceHelper(interferenceRx);
+    auto errorRx = CreateObject<NistErrorRateModel>();
+    m_rxPhy->SetErrorRateModel(errorRx);
+
+    m_txPhy->AddChannel(channel);
+    m_rxPhy->AddChannel(channel);
+
+    m_txPhy->ConfigureStandard(m_inputParams.standard);
+    m_txPhy->SetOperatingChannel(WifiPhy::ChannelTuple{36, 0, WIFI_PHY_BAND_5GHZ, 0});
+
+    m_rxPhy->ConfigureStandard(m_inputParams.standard);
+    m_rxPhy->SetOperatingChannel(WifiPhy::ChannelTuple{36, 0, WIFI_PHY_BAND_5GHZ, 0});
+    m_rxPhy->SetMaxModulationClassSupported(m_inputParams.rxMaxModClass);
+
+    txDev->SetPhy(m_txPhy);
+    node->AddDevice(txDev);
+    rxDev->SetPhy(m_rxPhy);
+    nodeRx->AddDevice(rxDev);
+
+    m_rxPhy->TraceConnectWithoutContext(
+        "PhyRxDrop",
+        MakeCallback(&MaxModClassSupportedTest::PhyDropTraceSink, this));
+}
+
+void
+MaxModClassSupportedTest::Send() const
+{
+    auto txVector = WifiTxVector(WifiMode(m_inputParams.ppduMode),
+                                 WIFI_MIN_TX_PWR_LEVEL,
+                                 m_inputParams.ppduPreamble,
+                                 NanoSeconds(800),
+                                 1,
+                                 1,
+                                 0,
+                                 MHz_u{20},
+                                 false);
+
+    WifiMacHeader hdr(WIFI_MAC_QOSDATA);
+    hdr.SetQosTid(0);
+
+    auto psdu = Create<WifiPsdu>(Create<Packet>(1000), hdr);
+    m_txPhy->Send(psdu, txVector);
+}
+
+void
+MaxModClassSupportedTest::PhyDropTraceSink(Ptr<const Packet> p, WifiPhyRxfailureReason reason)
+{
+    NS_LOG_FUNCTION(this << p << reason);
+    m_observedDropDelay = Simulator::Now(); // TX starts at time zero
+
+    NS_TEST_EXPECT_MSG_EQ(reason, DETECTED_UNSUPPORTED_MODULATION, "Unexpected drop reason");
+}
+
+void
+MaxModClassSupportedTest::CheckResults()
+{
+    NS_TEST_EXPECT_MSG_EQ(m_expectedDropDelay.has_value(),
+                          m_observedDropDelay.has_value(),
+                          "Mismatch between expected and observed drop delay");
+    if (m_expectedDropDelay && m_observedDropDelay)
+    {
+        NS_TEST_EXPECT_MSG_EQ(m_expectedDropDelay.value(),
+                              m_observedDropDelay.value(),
+                              "Unexpected drop delay");
+    }
+}
+
+void
+MaxModClassSupportedTest::DoTeardown()
+{
+    m_txPhy->Dispose();
+    m_rxPhy->Dispose();
+}
+
+void
+MaxModClassSupportedTest::DoRun()
+{
+    NS_LOG_FUNCTION(this);
+
+    Simulator::ScheduleNow(&MaxModClassSupportedTest::Send, this);
+    Simulator::Run();
+
+    CheckResults();
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup wifi-test
+ * @ingroup tests
+ *
  * @brief wifi PHY reception Test Suite
  */
 class WifiPhyReceptionTestSuite : public TestSuite
@@ -5247,6 +5434,29 @@ WifiPhyReceptionTestSuite::WifiPhyReceptionTestSuite()
 
     AddTestCase(new TestPpduArrivalAtCcaEnd, TestCase::Duration::QUICK);
     AddTestCase(new TestPpduArrivalAtRxEnd, TestCase::Duration::QUICK);
+
+    for (const std::map<WifiModulationClass, std::optional<Time>> modClassDropDelayMap{
+             // receiver decodes L-STF (8us), L-LTF (8us), L-SIG (4us), RL-SIG (4us)
+             {WIFI_MOD_CLASS_OFDM, MicroSeconds(24)},
+             // receiver decodes L-STF (8us), L-LTF (8us), L-SIG (4us), RL-SIG (4us)
+             {WIFI_MOD_CLASS_HT, MicroSeconds(24)},
+             // receiver decodes L-STF (8us), L-LTF (8us), L-SIG (4us), RL-SIG (4us)
+             {WIFI_MOD_CLASS_VHT, MicroSeconds(24)},
+             // receiver decodes L-STF (8us), L-LTF (8us), L-SIG (4us), RL-SIG (4us)
+             {WIFI_MOD_CLASS_HE, MicroSeconds(24)},
+             // receiver decodes L-STF (8us), L-LTF (8us), L-SIG (4us), RL-SIG (4us), U-SIG (8us)
+             {WIFI_MOD_CLASS_EHT, MicroSeconds(32)},
+             // receiver decodes the whole PPDU
+             {WIFI_MOD_CLASS_UHR, std::nullopt},
+         };
+         const auto& [modClass, dropDelay] : modClassDropDelayMap)
+    {
+        MaxModClassSupportedTest::InputParams inputParams{.standard = WIFI_STANDARD_80211bn,
+                                                          .rxMaxModClass = modClass,
+                                                          .ppduMode = "UhrMcs0",
+                                                          .ppduPreamble = WIFI_PREAMBLE_UHR_MU};
+        AddTestCase(new MaxModClassSupportedTest(inputParams, dropDelay));
+    }
 }
 
 static WifiPhyReceptionTestSuite wifiPhyReceptionTestSuite; ///< the test suite

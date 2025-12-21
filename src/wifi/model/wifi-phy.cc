@@ -1005,7 +1005,9 @@ void
 WifiPhy::SetMaxModulationClassSupported(WifiModulationClass modClass)
 {
     NS_LOG_FUNCTION(this << modClass);
-    m_maxModClassSupported = modClass;
+    m_maxModClassSupported = (m_standard == WIFI_STANDARD_UNSPECIFIED)
+                                 ? modClass
+                                 : std::min(modClass, GetModulationClassForStandard(m_standard));
 }
 
 WifiModulationClass
@@ -1028,6 +1030,8 @@ WifiPhy::ConfigureStandard(WifiStandard standard)
     {
         m_maxModClassSupported = GetModulationClassForStandard(m_standard);
     }
+    m_maxModClassSupported =
+        std::min(m_maxModClassSupported, GetModulationClassForStandard(m_standard));
 
     if (!m_operatingChannel.IsSet())
     {
@@ -2076,8 +2080,7 @@ WifiPhy::StartReceivePreamble(Ptr<const WifiPpdu> ppdu,
     NS_LOG_FUNCTION(this << ppdu << rxDuration);
     WifiModulationClass modulation = ppdu->GetModulation();
     NS_ASSERT(m_maxModClassSupported != WIFI_MOD_CLASS_UNKNOWN);
-    if (auto it = m_phyEntities.find(modulation);
-        it != m_phyEntities.end() && modulation <= m_maxModClassSupported)
+    if (auto it = m_phyEntities.find(modulation); it != m_phyEntities.end())
     {
         it->second->StartReceivePreamble(ppdu, rxPowersW, rxDuration);
     }

@@ -765,7 +765,8 @@ enum WifiPhyRxfailureReason
     FILTERED,
     DMG_HEADER_FAILURE,
     DMG_ALLOCATION_ENDED,
-    SIGNAL_DETECTION_ABORTED_BY_TX
+    SIGNAL_DETECTION_ABORTED_BY_TX,
+    DETECTED_UNSUPPORTED_MODULATION
 };
 
 /**
@@ -828,6 +829,8 @@ operator<<(std::ostream& os, const WifiPhyRxfailureReason& reason)
         return (os << "DMG_ALLOCATION_ENDED");
     case SIGNAL_DETECTION_ABORTED_BY_TX:
         return (os << "SIGNAL_DETECTION_ABORTED_BY_TX");
+    case DETECTED_UNSUPPORTED_MODULATION:
+        return (os << "DETECTED_UNSUPPORTED_MODULATION");
     case UNKNOWN:
     default:
         NS_FATAL_ERROR("Unknown reason");

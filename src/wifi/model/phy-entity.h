@@ -191,6 +191,16 @@ class WIFI_EXPORT PhyEntity
     WifiPpduField GetNextField(WifiPpduField currentField, WifiPreamble preamble) const;
 
     /**
+     * Return whether the next field of the PPDU being received can be decoded, based on the
+     * maximum modulation class supported.
+     *
+     * @param nextField the next PPDU field
+     * @param modClass the modulation class of the PPDU being received
+     * @return whether the next field of the PPDU being received can be decoded
+     */
+    bool CanDecodeNextField(WifiPpduField nextField, WifiModulationClass modClass) const;
+
+    /**
      * Get the duration of the PPDU field (or group of fields)
      * used by this entity for the given transmission parameters.
      *
