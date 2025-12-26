@@ -435,6 +435,311 @@ class EmlsrUlOfdmaTest : public EmlsrOperationsTestBase
 };
 
 /**
+ * @brief Check that AP MLD starts transition delay when expected after a successful ICF exchange
+ *
+ * This test considers an AP MLD and an associated EMLSR client, both having 3 links. The aux PHYs
+ * of the EMLSR client do not switch link and the AP MLD maps DL packets with TID 0 to an aux PHY
+ * link, so that the main PHY switches to the aux PHY link when a DL TXOP starts on that link and
+ * switches back to the preferred link when the DL TXOP terminates.
+ *
+ * MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_1 scenario:
+ * The EMLSR client receives the PHY-RXSTART.indication for the QoS data frame, but it does not
+ * decode the frame successfully, thus it immediately switches back to listening operation after
+ * the PSDU RX error. The AP MLD sets an ack timer that expires a SIFS + slot + PhyRxHeader after
+ * the end of the transmission of the QoS data frame. In this scenario, PIFS recovery is not
+ * attempted at ack timeout (because TXOP limit is zero) and the transition delay is shorter than
+ * the ack timeout, hence the AP does not start the transition delay
+ *
+ *                  ┌────┐                         Ack              ┌────┐
+ *        ┌───┐     │QoS │ SIFS+slot+PhyRxHeader  Timeout ┌───┐     │QoS │                  aux PHY
+ *  AP    │ICF│     │Data│--------------------------│     │ICF│     │Data│                     link
+ *  ──────┴───┴┬───┬┴────X────────────────────────────────┴───┴┬───┬┴────┴┬──┬─────────────────────
+ *  EMLSR      │CTS│ ▲   │-------------------│                 │CTS│      │BA│
+ *  client     └───┘ │     main PHY switches                   └───┘      └──┘
+ *                RXSTART  back to preferred link
+ *              indication
+ *
+ *
+ * MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_2 scenario:
+ * The EMLSR client receives the PHY-RXSTART.indication for the QoS data frame, but it does not
+ * decode the frame successfully, thus it immediately switches back to listening operation after the
+ * PSDU RX error. The AP MLD sets an ack timer that expires a SIFS + slot + PhyRxHeader after the
+ * end of the transmission of the QoS data frame. In this scenario, PIFS recovery is not attempted
+ * at ack timeout (because TXOP limit is zero) and the transition delay is longer than the ack
+ * timeout, hence the AP blocks transmissions to the EMLSR client for the amount of time that summed
+ * to the ack timeout yields the transition delay.
+ *
+ *                  ┌────┐                         Ack   Transition               ┌────┐
+ *        ┌───┐     │QoS │ SIFS+slot+PhyRxHeader Timeout  Delay         ┌───┐     │QoS │    aux PHY
+ *  AP    │ICF│     │Data│---------------------------│--------│         │ICF│     │Data│       link
+ *  ──────┴───┴┬───┬┴────X──────────────────────────────────────────────┴───┴┬───┬┴────┴┬──┬───────
+ *  EMLSR      │CTS│ ▲   │------------------------------------│              │CTS│      │BA│
+ *  client     └───┘ │           main PHY switches                           └───┘      └──┘
+ *                RXSTART      back to preferred link
+ *              indication
+ *
+ *
+ * BA_RX_FAILED_NO_PIFS_RECOVERY scenario:
+ * The AP MLD receives the PHY-RXSTART.indication for the BlockAck frame, but it does not
+ * decode the frame successfully and, given that the TXOP limit is zero, it terminates the TXOP
+ * without attempting PIFS recovery. Also, the AP MLD immediately starts the transition delay
+ * because the EMLSR client switches back to listening operation as soon as it completes the
+ * transmission of the BlockAck frame, given that the contained Duration/ID is zero.
+ *
+ *                  ┌────┐   Ack   Transition                      ┌────┐
+ *        ┌───┐     │QoS │ Timeout  Delay                ┌───┐     │QoS │                   aux PHY
+ *  AP    │ICF│     │Data│   │------------------------│  │ICF│     │Data│                      link
+ *  ──────┴───┴┬───┬┴────┴┬──X───────────────────────────┴───┴┬───┬┴────┴┬──┬──────────────────────
+ *  EMLSR      │CTS│      │BA│------------------------│       │CTS│      │BA│
+ *  client     └───┘      └──┘   main PHY switches            └───┘      └──┘
+ *                             back to preferred link
+ *
+ *
+ * BA_NO_RXSTART_NO_PIFS_RECOVERY scenario:
+ * The AP MLD does not receive the PHY-RXSTART.indication for the BlockAck frame, thus, given that
+ * the TXOP limit is zero, it terminates the TXOP without attempting PIFS recovery. When the medium
+ * returns idle, the AP MLD starts the transition delay because the EMLSR client switches back to
+ * listening operation as soon as it completes the transmission of the BlockAck frame, given that
+ * the contained Duration/ID is zero.
+ *
+ *                  ┌────┐ Ack     Transition                      ┌────┐
+ *        ┌───┐     │QoS │ Timeout  Delay                ┌───┐     │QoS │                   aux PHY
+ *  AP    │ICF│     │Data│ │ │------------------------│  │ICF│     │Data│                      link
+ *  ──────┴───┴┬───┬┴────┴┬X─┬───────────────────────────┴───┴┬───┬┴────┴┬──┬──────────────────────
+ *  EMLSR      │CTS│      │BA│------------------------│       │CTS│      │BA│
+ *  client     └───┘      └──┘   main PHY switches            └───┘      └──┘
+ *                             back to preferred link
+ *
+ *
+ * MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1 scenario:
+ * The EMLSR client receives the PHY-RXSTART.indication for the QoS data frame, but it does not
+ * decode the frame successfully, thus it immediately switches back to listening operation after
+ * the PSDU RX error. The AP MLD sets an ack timer that expires a SIFS + slot + PhyRxHeader after
+ * the end of the transmission of the QoS data frame. In this scenario, the TXOP limit is non-zero,
+ * thus the AP MLD continues the TXOP at the ack timeout because the medium has been idle in the
+ * last PIFS interval; the transition delay is shorter than the ack timeout, hence the AP does not
+ * start the transition delay, but it considers the EMLSR client as no longer protected and
+ * therefore transmits another ICF to protect the QoS data frame.
+ *
+ *                                                     Ack
+ *                  ┌────┐                          ┌►Timeout ┌────┐
+ *        ┌───┐     │QoS │  SIFS+slot+PhyRxHeader   ┌───┐     │QoS │                        aux PHY
+ *  AP    │ICF│     │Data│--------------------------│ICF│     │Data│                           link
+ *  ──────┴───┴┬───┬┴────X──────────────────────────┴───┴┬───┬┴────┴┬──┬───────────────────────────
+ *  EMLSR      │CTS│ ▲   │-------------------│           │CTS│      │BA│
+ *  client     └───┘ │     main PHY switches             └───┘      └──┘
+ *                RXSTART  back to preferred link
+ *              indication
+ *
+ *
+ * MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2 scenario:
+ * The EMLSR client receives the PHY-RXSTART.indication for the QoS data frame, but it does not
+ * decode the frame successfully, thus it immediately switches back to listening operation after the
+ * PSDU RX error. The AP MLD sets an ack timer that expires a SIFS + slot + PhyRxHeader after the
+ * end of the transmission of the QoS data frame. In this scenario, the TXOP limit is non-zero,
+ * thus the AP MLD continues the TXOP at the ack timeout because the medium has been idle in the
+ * last PIFS interval; the transition delay is longer than the ack timeout, hence the AP blocks
+ * transmissions to the EMLSR client for the amount of time that summed to the ack timeout yields
+ * the transition delay. Therefore, the AP sends a CF-End and terminates the TXOP.
+ *
+ *                                                   Transition delay
+ *                                              Ack ◄┤--------│
+ *                  ┌────┐                    Timeout┌───┐                        ┌────┐
+ *        ┌───┐     │QoS │ SIFS+slot+PhyRxHeader     │CF-│              ┌───┐     │QoS │    aux PHY
+ *  AP    │ICF│     │Data│---------------------------│End│              │ICF│     │Data│       link
+ *  ──────┴───┴┬───┬┴────X───────────────────────────┴───┴──────────────┴───┴┬───┬┴────┴┬──┬───────
+ *  EMLSR      │CTS│ ▲   │------------------------------------│              │CTS│      │BA│
+ *  client     └───┘ │           main PHY switches                           └───┘      └──┘
+ *                RXSTART      back to preferred link
+ *              indication
+ *
+ *
+ * BA_RX_FAILED_PIFS_RECOVERY scenario:
+ * The AP MLD receives the PHY-RXSTART.indication for the BlockAck frame, but it does not
+ * decode the frame successfully and, given that the TXOP limit is non-zero, it attempts PIFS
+ * recovery. The EMLSR client does not switch back to listening operation because the Duration/ID
+ * in the BlockAck is greater than SIFS and waits for SIFS + slot + PHY Header to receive another
+ * PPDU. After a PIFS, the AP MLD resumes the TXOP and transmits an ICF (the EMLSR client is no
+ * longer considered protected), the EMLSR client detects a PHY header and receives the frame. In
+ * this scenario, the EMLSR client does not switch back to listening operation after the first frame
+ * exchange and the AP MLD does not start the transition delay.
+ *
+ *                  ┌────┐                  ┌────┐
+ *        ┌───┐     │QoS │    PIFS┌───┐     │QoS │                                          aux PHY
+ *  AP    │ICF│     │Data│   │----│ICF│     │Data│                                             link
+ *  ──────┴───┴┬───┬┴────┴┬──X────┴───┴┬───┬┴────┴┬──┬─────────────────────────────────────────────
+ *  EMLSR      │CTS│      │BA│         │CTS│      │BA│
+ *  client     └───┘      └──┘         └───┘      └──┘
+ *
+ *
+ * BA_NO_RXSTART_PIFS_RECOVERY scenario:
+ * The AP MLD does not receive the PHY-RXSTART.indication for the BlockAck frame and experiences a
+ * BlockAck timeout while the BlockAck frame is being transmitted. Given that the TXOP limit is
+ * non-zero and the medium is busy, the AP MLD postpones PIFS recovery until the medium becomes idle
+ * (at the end of the BlockAck frame). The EMLSR client does not switch back to listening operation
+ * because the Duration/ID in the BlockAck is greater than SIFS and waits for SIFS + slot + PHY
+ * Header to receive another PPDU. After a PIFS, the AP MLD resumes the TXOP and transmits an ICF
+ * (the EMLSR client is no longer considered protected), the EMLSR client detects a PHY header and
+ * receives the frame. In this scenario, the EMLSR client does not switch back to listening
+ * operation after the first frame exchange and the AP MLD does not start the transition delay.
+ *
+ *                  ┌────┐                  ┌────┐
+ *        ┌───┐     │QoS │    PIFS┌───┐     │QoS │                                          aux PHY
+ *  AP    │ICF│     │Data│   │----│ICF│     │Data│                                             link
+ *  ──────┴───┴┬───┬┴────┴┬X─┬────┴───┴┬───┬┴────┴┬──┬─────────────────────────────────────────────
+ *  EMLSR      │CTS│      │BA│         │CTS│      │BA│
+ *  client     └───┘      └──┘         └───┘      └──┘
+ *
+ *
+ * BA_NO_RXSTART_MEDIUM_BUSY_PIFS_RECOVERY scenario:
+ * The AP MLD does not receives the PHY-RXSTART.indication for the BlockAck frame and experiences a
+ * BlockAck timeout while the BlockAck frame is being transmitted. Given that the TXOP limit is
+ * non-zero and the medium is busy, the AP MLD postpones PIFS recovery until the medium becomes idle
+ * (at the end of the BlockAck frame). The EMLSR client does not switch back to listening operation
+ * because the Duration/ID in the BlockAck is greater than SIFS and waits for SIFS + slot +
+ * aRxPHYStartDelay (20us) to receive another PPDU. After a SIFS, an interfering non-Wi-Fi signal is
+ * generated, so that the attempt to recover the TXOP after a PIFS fails. The AP MLD starts the
+ * transition delay timer when PIFS recovery fails, while the EMLSR client switches back to
+ * listening operation at the end of the SIFS + slot + PHY Header interval.
+ *
+ *                  ┌────┐     PIFS  Transition delay                              ┌────┐
+ *        ┌───┐     │QoS │   │-----│----------------│                    ┌───┐     │QoS │   aux PHY
+ *  AP    │ICF│     │Data│             medium busy       AIFS + backoff  │ICF│     │Data│      link
+ *  ──────┴───┴┬───┬┴────┴┬X─┬───│/////////////////////│─────────────────┴───┴┬───┬┴────┴┬──┬──────
+ *  EMLSR      │CTS│      │BA│SIFS+slot+RxPhyStartD│----------------│         │CTS│      │BA│
+ *  client     └───┘      └──┘                      main PHY switches         └───┘      └──┘
+ *                                               back to preferred link
+ *
+ *
+ * INVOKE_BACKOFF_PROCEDURE scenario:
+ * The AP MLD does not receive the PHY-RXSTART.indication for the BlockAck frame and experiences a
+ * BlockAck timeout while the BlockAck frame is being transmitted. Given that the TXOP limit is
+ * non-zero and PifsRecovery attribute is false, the AP MLD invokes the backoff procedure to resume
+ * the TXOP, starts the transition delay timer for the EMLSR client and removes the EMLSR client
+ * from the set of protected stations. The backoff value is computed such that the TXOP is resumed
+ * while the main PHY is switching back to the preferred link and the main PHY switch ends before
+ * the padding of the next ICF starts, so that the EMLSR client can switch to the aux PHY link
+ * during the ICF padding and the frame exchange including the data frame retransmission is carried
+ * out in the same TXOP as the first frame exchange.
+ *
+ *                  ┌────┐                                                      ┌────┐
+ *        ┌───┐     │QoS │  │---- transition delay ----│          ┌───────┐     │QoS │      aux PHY
+ *  AP    │ICF│     │Data│   │----------- AIFS + backoff ---------│ICF|Pad│     │Data│         link
+ *  ──────┴───┴┬───┬┴────┴┬X─┬────────────────────────────────────┴───────┴┬───┬┴────┴┬──┬─────────
+ *  EMLSR      │CTS│      │BA│SIFS+slot+RxPhyStartD│----------------│      │CTS│      │BA│
+ *  client     └───┘      └──┘                      main PHY switches      └───┘      └──┘
+ *                                               back to preferred link
+ *
+ * INSUFFICIENT_TIME_FOR_CF_END scenario:
+ * The AP MLD receives the BlockAck and releases the TXOP after a SIFS because the queue is empty
+ * and the remaining TXNAV cannot accommodate CF-End. The AP MLD starts the transition delay when
+ * the EMLSR client is expected to stop waiting for another PPDU.
+ * The test also checks that the MU-RTS reservation extends past the BlockAck by one surplus.
+ *
+ * @verbatim
+ *                             ┌────┐          TXOP
+ *           ┌───┐             │QoS │         release                                      aux PHY
+ * AP MLD    │ICF│             │Data│            |         |Transition delay|                 link
+ * ──────────┴───┴────┬───┬────┴────┴────┬──┬────┼─────────┼────────────────┴──────────────────────
+ * EMLSR              │CTS│              │BA│    |         |
+ * client             └───┘              └──┘    |Remaining|
+ *                                          |SIFS|  TXNAV  |Client switches back
+ * @endverbatim
+ *
+ * CANCEL_PIFS_RECOVERY scenario:
+ * The AP MLD fails to receive the BlockAck and attempts PIFS recovery. Another AC is granted
+ * channel access one SIFS after the BlockAck ends, cancelling the pending recovery. The AP MLD
+ * starts the transition delay at cancellation and unblocks the EMLSR client when it expires.
+ *
+ * @verbatim
+ *                             ┌────┐     BA RX  AC_VO grant           AP unblocks
+ *           ┌───┐             │QoS │     error  Cancel PIFS                |               aux PHY
+ * AP MLD    │ICF│             │Data│       |    |---- transition delay ----|                  link
+ * ──────────┴───┴────┬───┬────┴────┴────┬──X────┼──────────────────────────┴──────────────────────
+ * EMLSR              │CTS│              │BA│    |
+ * client             └───┘              └──┘    |
+ *                                          |SIFS|
+ * @endverbatim
+ */
+class EmlsrTransitionDelayTest : public EmlsrOperationsTestBase
+{
+  public:
+    /**
+     * Enumeration of the tested scenarios.
+     */
+    enum Scenario : uint8_t
+    {
+        MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_1 = 0,
+        MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_2,
+        BA_RX_FAILED_NO_PIFS_RECOVERY,
+        BA_NO_RXSTART_NO_PIFS_RECOVERY,
+        MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1,
+        MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2,
+        BA_RX_FAILED_PIFS_RECOVERY,
+        BA_NO_RXSTART_PIFS_RECOVERY,
+        BA_NO_RXSTART_MEDIUM_BUSY_PIFS_RECOVERY,
+        INVOKE_BACKOFF_PROCEDURE,
+        INSUFFICIENT_TIME_FOR_CF_END,
+        CANCEL_PIFS_RECOVERY,
+        COUNT
+    };
+
+    /**
+     * Constructor
+     *
+     * @param scenario the scenario to test
+     * @param keepProtectedAttrib the value for the KeepProtectedIfNotResponded attribute (the goal
+     *                            is to verify that EMLSR operations are not affected by the value
+     *                            of this attribute)
+     */
+    EmlsrTransitionDelayTest(Scenario scenario, bool keepProtectedAttrib);
+
+  protected:
+    void DoSetup() override;
+    void DoRun() override;
+    void Transmit(Ptr<WifiMac> mac,
+                  uint8_t phyId,
+                  WifiConstPsduMap psduMap,
+                  WifiTxVector txVector,
+                  Watt_u txPower) override;
+
+    /// Actions and checks to perform upon the transmission of each frame
+    struct Events
+    {
+        /**
+         * Constructor.
+         *
+         * @param type the frame MAC header type
+         * @param f function to perform actions and checks
+         */
+        Events(WifiMacType type,
+               std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>&& f = {})
+            : hdrType(type),
+              func(f)
+        {
+        }
+
+        WifiMacType hdrType; ///< MAC header type of frame being transmitted
+        std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>
+            func; ///< function to perform actions and checks
+    };
+
+    /// Insert elements in the list of expected events (transmitted frames)
+    void InsertEvents();
+
+  private:
+    const Scenario m_scenario;          ///< the scenario to test
+    bool m_keepProtectedAttrib;         ///< the value for the KeepProtectedIfNotResponded attribute
+    const linkId_t m_auxPhyLinkId{1};   ///< ID of the aux PHY link the main PHY switches to
+    std::list<Events> m_events;         ///< list of events for a test run
+    Time m_ackTimeout;                  ///< the time when the ack timeout occurs (if any)
+    Time m_txopResumeTime;              ///< the time when the TXOP resumes (for selected cases)
+    Time m_surplusDurationId;           ///< the surplus Duration/ID for single exchange protection
+    Ptr<ListErrorModel> m_apErrorModel; ///< error rate model to corrupt frames at the AP MLD
+    Ptr<ListErrorModel> m_staErrorModel; ///< error rate model to corrupt frames at the EMLSR client
+};
+
+/**
  * @ingroup wifi-test
  * @ingroup tests
  *

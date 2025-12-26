@@ -15,11 +15,16 @@
 #include "ns3/eht-frame-exchange-manager.h"
 #include "ns3/log.h"
 #include "ns3/mgt-action-headers.h"
+#include "ns3/net-device-container.h"
 #include "ns3/qos-txop.h"
 #include "ns3/rr-multi-user-scheduler.h"
 #include "ns3/simulator.h"
+#include "ns3/spectrum-signal-parameters.h"
+#include "ns3/spectrum-wifi-phy.h"
 #include "ns3/string.h"
 #include "ns3/wifi-net-device.h"
+#include "ns3/wifi-spectrum-phy-interface.h"
+#include "ns3/wifi-static-setup-helper.h"
 
 #include <algorithm>
 #include <functional>
@@ -28,6 +33,50 @@
 using namespace ns3;
 
 NS_LOG_COMPONENT_DEFINE("WifiEmlsrBasicExchangesTest");
+
+namespace
+{
+/**
+ * @param scenario the EmlsrTransitionDelayTest scenario to test
+ * @returns a string identifying the scenario to test
+ */
+std::string
+GetScenarioStr(EmlsrTransitionDelayTest::Scenario scenario)
+{
+    using enum EmlsrTransitionDelayTest::Scenario;
+    switch (scenario)
+    {
+    case MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_1:
+        return "MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_1";
+    case MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_2:
+        return "MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_2";
+    case BA_RX_FAILED_NO_PIFS_RECOVERY:
+        return "BA_RX_FAILED_NO_PIFS_RECOVERY";
+    case BA_NO_RXSTART_NO_PIFS_RECOVERY:
+        return "BA_NO_RXSTART_NO_PIFS_RECOVERY";
+    case MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1:
+        return "MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1";
+    case MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2:
+        return "MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2";
+    case BA_RX_FAILED_PIFS_RECOVERY:
+        return "BA_RX_FAILED_PIFS_RECOVERY";
+    case BA_NO_RXSTART_PIFS_RECOVERY:
+        return "BA_NO_RXSTART_PIFS_RECOVERY";
+    case BA_NO_RXSTART_MEDIUM_BUSY_PIFS_RECOVERY:
+        return "BA_NO_RXSTART_MEDIUM_BUSY_PIFS_RECOVERY";
+    case INVOKE_BACKOFF_PROCEDURE:
+        return "INVOKE_BACKOFF_PROCEDURE";
+    case INSUFFICIENT_TIME_FOR_CF_END:
+        return "INSUFFICIENT_TIME_FOR_CF_END";
+    case CANCEL_PIFS_RECOVERY:
+        return "CANCEL_PIFS_RECOVERY";
+    default:
+        NS_ABORT_MSG("Unexpected value " << static_cast<uint16_t>(scenario));
+        return "";
+    }
+}
+
+} // namespace
 
 EmlsrDlTxopTest::EmlsrDlTxopTest(const Params& params)
     : EmlsrOperationsTestBase("Check EML DL TXOP transmissions (" +
@@ -3087,6 +3136,569 @@ EmlsrUlOfdmaTest::CheckResults()
     NS_TEST_EXPECT_MSG_EQ(blockAck.IsMultiSta(), true, "Expected a Multi-STA BlockAck");
 }
 
+EmlsrTransitionDelayTest::EmlsrTransitionDelayTest(Scenario scenario, bool keepProtectedAttrib)
+    : EmlsrOperationsTestBase("Check that AP MLD starts transition delay when expected, scenario " +
+                              GetScenarioStr(scenario) +
+                              ", keepProtectedAttrib=" + std::to_string(keepProtectedAttrib)),
+      m_scenario(scenario),
+      m_keepProtectedAttrib(keepProtectedAttrib),
+      m_apErrorModel(CreateObject<ListErrorModel>()),
+      m_staErrorModel(CreateObject<ListErrorModel>())
+{
+    m_linksToEnableEmlsrOn = {0, 1, 2};
+    m_nEmlsrStations = 1;
+    m_nNonEmlsrStations = 0;
+    m_establishBaDl = {};
+    m_establishBaUl = {};
+    m_mainPhyId = 0;
+    m_paddingDelay = m_transitionDelay = {(m_scenario == MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_1 ||
+                                           m_scenario == MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1)
+                                              ? MicroSeconds(32)
+                                              : MicroSeconds(64)};
+    m_duration = MilliSeconds(50);
+}
+
+void
+EmlsrTransitionDelayTest::DoSetup()
+{
+    Config::SetDefault("ns3::WifiPhy::ChannelSwitchDelay", TimeValue(m_paddingDelay.at(0)));
+    Config::SetDefault("ns3::DefaultEmlsrManager::SwitchAuxPhy", BooleanValue(false));
+    // AP MLD transmits TID 0 on aux PHY link
+    Config::SetDefault("ns3::EhtConfiguration::TidToLinkMappingDl",
+                       StringValue("0 " + std::to_string(m_auxPhyLinkId)));
+    // for brevity, retransmit failed QoS data frame
+    Config::SetDefault("ns3::QosTxop::UseExplicitBarAfterMissedBlockAck", BooleanValue(false));
+    Config::SetDefault("ns3::QosFrameExchangeManager::KeepProtectedIfNotResponded",
+                       BooleanValue(m_keepProtectedAttrib));
+    Config::SetDefault("ns3::QosFrameExchangeManager::PifsRecovery",
+                       BooleanValue(m_scenario != INVOKE_BACKOFF_PROCEDURE));
+
+    EmlsrOperationsTestBase::DoSetup();
+
+    auto txopLimit = (m_scenario <= BA_NO_RXSTART_NO_PIFS_RECOVERY) ? Time{0} : MicroSeconds(5600);
+
+    m_apMac->GetQosTxop(AC_BE)->SetTxopLimits(std::vector<Time>(3, txopLimit));
+
+    if (m_scenario == INSUFFICIENT_TIME_FOR_CF_END)
+    {
+        auto fem = m_apMac->GetFrameExchangeManager(m_auxPhyLinkId);
+        fem->SetAttribute("ProtectSingleExchange", BooleanValue(true));
+        // Add a surplus that causes the TXOP to end a SIFS after the BlockAck (it must be greater
+        // than SIFS but not enough to send a CF-End)
+        auto phy = m_apMac->GetWifiPhy(m_auxPhyLinkId);
+        m_surplusDurationId = phy->GetSifs() + phy->GetSlot();
+        fem->SetAttribute("SingleExchangeProtectionSurplus", TimeValue(m_surplusDurationId));
+    }
+
+    // static setup
+    m_apMac->SetAttribute("BeaconGeneration", BooleanValue(false));
+    m_apMac->TraceDisconnectWithoutContext(
+        "AssociatedSta",
+        MakeCallback(&EmlsrTransitionDelayTest::StaAssociated, this));
+
+    NetDeviceContainer devContainer{m_staMacs[0]->GetDevice()};
+    WifiStaticSetupHelper::SetStaticAssociation(m_apMac->GetDevice(), m_staMacs[0]->GetDevice());
+    WifiStaticSetupHelper::SetStaticEmlsr(m_apMac->GetDevice(), devContainer);
+    WifiStaticSetupHelper::SetStaticBlockAck(m_apMac->GetDevice(), devContainer, {0});
+
+    for (std::size_t linkId = 0; linkId < m_apMac->GetNLinks(); ++linkId)
+    {
+        m_apMac->GetWifiPhy(linkId)->SetPostReceptionErrorModel(m_apErrorModel);
+    }
+    for (std::size_t linkId = 0; linkId < m_staMacs[0]->GetNLinks(); ++linkId)
+    {
+        m_staMacs[0]->GetWifiPhy(linkId)->SetPostReceptionErrorModel(m_staErrorModel);
+    }
+}
+
+void
+EmlsrTransitionDelayTest::Transmit(Ptr<WifiMac> mac,
+                                   uint8_t phyId,
+                                   WifiConstPsduMap psduMap,
+                                   WifiTxVector txVector,
+                                   double txPowerW)
+{
+    EmlsrOperationsTestBase::Transmit(mac, phyId, psduMap, txVector, txPowerW);
+
+    const auto psdu = psduMap.cbegin()->second;
+    const auto& hdr = psdu->GetHeader(0);
+
+    auto linkId = mac->GetLinkForPhy(phyId);
+    NS_TEST_ASSERT_MSG_EQ(linkId.has_value(),
+                          true,
+                          "PHY " << +phyId << " is not operating on any link");
+
+    NS_TEST_ASSERT_MSG_EQ(m_events.empty(),
+                          false,
+                          "Received " << hdr.GetTypeString() << ", no more frames expected");
+
+    // check that the expected frame is being transmitted
+    NS_TEST_EXPECT_MSG_EQ(WifiMacHeader(m_events.front().hdrType).GetTypeString(),
+                          hdr.GetTypeString(),
+                          "Unexpected MAC header type for frame transmitted at time "
+                              << Simulator::Now().As(Time::US));
+    // perform actions/checks, if any
+    if (m_events.front().func)
+    {
+        m_events.front().func(psdu, txVector, linkId.value());
+    }
+
+    m_events.pop_front();
+}
+
+void
+EmlsrTransitionDelayTest::InsertEvents()
+{
+    // lambda to check whether the AP started the transition delay
+    auto checkTransDelayStarted = [this](bool started, const std::string& msg) {
+        const auto queueId =
+            MakeWifiUnicastQueueId(WIFI_QOSDATA_QUEUE, m_staMacs[0]->GetAddress(), 0);
+
+        NS_TEST_EXPECT_MSG_EQ(
+            m_apMac->GetTxBlockedOnLink(AC_BE,
+                                        queueId,
+                                        m_auxPhyLinkId,
+                                        WifiQueueBlockedReason::WAITING_EMLSR_TRANSITION_DELAY),
+            started,
+            "Expected that the AP MLD " << (started ? "blocked" : "did not block")
+                                        << " TX to the EMLSR client " << msg);
+    };
+
+    // install client application generating 2 packets of 1000 bytes on the AP MLD
+    m_apMac->GetDevice()->GetNode()->AddApplication(
+        GetApplication(TrafficDirection::DOWNLINK, 0, 2, 1000));
+
+    // ICF sent by the AP on the aux PHY link
+    m_events.emplace_back(
+        WIFI_MAC_CTL_TRIGGER,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  m_auxPhyLinkId,
+                                  "Trigger Frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1().IsBroadcast(),
+                                  true,
+                                  "Incorrect receiver address for Trigger Frame");
+        });
+
+    // the EMLSR client correctly processes the ICF and continues the DL TXOP
+    m_events.emplace_back(WIFI_MAC_CTL_CTS);
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  +m_auxPhyLinkId,
+                                  "QoS data frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMacs[0]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  " QoS data frame not addressed to EMLSR client");
+
+            const auto apPhy = m_apMac->GetWifiPhy(linkId);
+            const auto txDuration =
+                WifiPhy::CalculateTxDuration(psdu, txVector, apPhy->GetPhyBand());
+
+            if ((m_scenario <= MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2) &&
+                (m_scenario != BA_RX_FAILED_NO_PIFS_RECOVERY) &&
+                (m_scenario != BA_NO_RXSTART_NO_PIFS_RECOVERY))
+            {
+                m_staErrorModel->SetList(
+                    {psdu->GetPayload(0)->GetUid(), psdu->GetPayload(1)->GetUid()});
+
+                Simulator::Schedule(txDuration - TimeStep(1), [=, this] {
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        false,
+                        "Main PHY shall not be switching before end of failed QoS data frame");
+                });
+                // check after 2 time steps because the timeout for TXOP end is scheduled on RXSTART
+                // indication for the expected PSDU end plus one time step
+                Simulator::Schedule(txDuration + TimeStep(2), [=, this] {
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        true,
+                        "Main PHY shall be switching after end of failed QoS data frame");
+                });
+            }
+
+            const auto baTxVector =
+                m_apMac->GetWifiRemoteStationManager(linkId)->GetBlockAckTxVector(psdu->GetAddr1(),
+                                                                                  txVector);
+            const auto timeout = txDuration + apPhy->GetSifs() + apPhy->GetSlot() +
+                                 WifiPhy::CalculatePhyPreambleAndHeaderDuration(baTxVector);
+            m_ackTimeout = Simulator::Now() + timeout;
+
+            switch (m_scenario)
+            {
+            case MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_1:
+            case MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1:
+                Simulator::Schedule(timeout + TimeStep(1),
+                                    [=] { checkTransDelayStarted(false, "after ack timeout"); });
+                break;
+            case MEDIUM_IDLE_SINCE_TX_NO_PIFS_RECOVERY_2:
+            case MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2:
+                Simulator::Schedule(timeout + TimeStep(1),
+                                    [=] { checkTransDelayStarted(true, "after ack timeout"); });
+                Simulator::Schedule(txDuration + m_transitionDelay.at(0) - TimeStep(1), [=] {
+                    checkTransDelayStarted(true,
+                                           "before a transition delay period elapsed since TX end");
+                });
+                Simulator::Schedule(txDuration + m_transitionDelay.at(0) + TimeStep(1), [=] {
+                    checkTransDelayStarted(false,
+                                           "after a transition delay period elapsed since TX end");
+                });
+                break;
+            default:;
+            }
+        });
+
+    switch (m_scenario)
+    {
+    case INSUFFICIENT_TIME_FOR_CF_END:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_BACKRESP,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                const auto phy = m_apMac->GetWifiPhy(linkId);
+                const auto txDuration =
+                    WifiPhy::CalculateTxDuration(psdu, txVector, phy->GetPhyBand());
+                const auto sifs = phy->GetSifs();
+
+                // The first PPDU is the MU-RTS. Its reservation should extend past the
+                // BlockAck by exactly one configured surplus.
+                const auto& muRts = m_txPsdus.front();
+                const auto muRtsEnd =
+                    muRts.startTx +
+                    WifiPhy::CalculateTxDuration(muRts.psduMap, muRts.txVector, phy->GetPhyBand());
+                const auto muRtsReservationEnd =
+                    muRtsEnd + muRts.psduMap.cbegin()->second->GetDuration();
+                const auto blockAckEnd = Simulator::Now() + txDuration;
+                NS_TEST_EXPECT_MSG_EQ(muRtsReservationEnd - blockAckEnd,
+                                      m_surplusDurationId,
+                                      "MU-RTS Duration/ID must include the surplus exactly once");
+
+                const auto remainingTxNav = psdu->GetHeader(0).GetDuration() - sifs;
+                NS_TEST_ASSERT_MSG_GT(remainingTxNav, Time{0}, "TXNAV must outlast the SIFS");
+                const auto transitionStart =
+                    txDuration + sifs +
+                    Min(phy->GetSlot() + EMLSR_RX_PHY_START_DELAY, remainingTxNav);
+
+                Simulator::Schedule(transitionStart - TimeStep(1), [=] {
+                    checkTransDelayStarted(false, "before the client's wait for a PPDU ends");
+                });
+                Simulator::Schedule(transitionStart + TimeStep(1), [=] {
+                    checkTransDelayStarted(true, "after the client's wait for a PPDU ends");
+                });
+            });
+        return;
+    case BA_RX_FAILED_NO_PIFS_RECOVERY:
+    case BA_NO_RXSTART_NO_PIFS_RECOVERY:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_BACKRESP,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                if (m_scenario == BA_RX_FAILED_NO_PIFS_RECOVERY)
+                {
+                    m_apErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+                }
+                else
+                {
+                    const auto phyHdrDuration =
+                        WifiPhy::CalculatePhyPreambleAndHeaderDuration(txVector);
+                    GenerateInterference(m_apMac->GetWifiPhy(m_auxPhyLinkId), phyHdrDuration);
+                }
+
+                const auto txDuration =
+                    WifiPhy::CalculateTxDuration(psdu,
+                                                 txVector,
+                                                 m_staMacs[0]->GetWifiPhy(linkId)->GetPhyBand());
+                Simulator::Schedule(txDuration - TimeStep(1), [=, this] {
+                    checkTransDelayStarted(false, "before the end of BlockAck transmission");
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        false,
+                        "Main PHY shall not be switching before end of BlockAck response");
+                });
+                Simulator::Schedule(txDuration + TimeStep(1), [=, this] {
+                    checkTransDelayStarted(true, "after the end of BlockAck transmission");
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        true,
+                        "Main PHY shall be switching after end of failed QoS data frame");
+                });
+                Simulator::Schedule(txDuration + m_transitionDelay.at(0) - TimeStep(1), [=] {
+                    checkTransDelayStarted(
+                        true,
+                        "before the end of transition delay period after BlockAck");
+                });
+                Simulator::Schedule(txDuration + m_transitionDelay.at(0) + TimeStep(1), [=] {
+                    checkTransDelayStarted(
+                        false,
+                        "after the end of transition delay period after BlockAck");
+                });
+            });
+        break;
+    case MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_2:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_END,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                NS_TEST_EXPECT_MSG_EQ(m_ackTimeout,
+                                      Simulator::Now(),
+                                      "Expected the first CF-End to be sent at ack timeout");
+            });
+        break;
+    case BA_RX_FAILED_PIFS_RECOVERY:
+    case BA_NO_RXSTART_PIFS_RECOVERY:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_BACKRESP,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                if (m_scenario == BA_RX_FAILED_PIFS_RECOVERY)
+                {
+                    m_apErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+                }
+                else
+                {
+                    const auto phyHdrDuration =
+                        WifiPhy::CalculatePhyPreambleAndHeaderDuration(txVector);
+                    GenerateInterference(m_apMac->GetWifiPhy(m_auxPhyLinkId), phyHdrDuration);
+                }
+
+                const auto staPhy = m_staMacs[0]->GetWifiPhy(linkId);
+                const auto txDuration =
+                    WifiPhy::CalculateTxDuration(psdu, txVector, staPhy->GetPhyBand());
+                m_txopResumeTime = Simulator::Now() + txDuration + staPhy->GetPifs();
+                Simulator::Schedule(txDuration - TimeStep(1), [=, this] {
+                    checkTransDelayStarted(false, "before the end of BlockAck transmission");
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        false,
+                        "Main PHY shall not be switching before end of BlockAck response");
+                });
+                Simulator::Schedule(txDuration + TimeStep(1), [=, this] {
+                    checkTransDelayStarted(false, "after the end of BlockAck transmission");
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        false,
+                        "Main PHY shall not be switching after end of BlockAck response");
+                });
+                Simulator::Schedule(txDuration + staPhy->GetPifs() + TimeStep(1), [=] {
+                    checkTransDelayStarted(false, "a PIFS after the end of BlockAck transmission");
+                });
+            });
+        break;
+    case CANCEL_PIFS_RECOVERY:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_BACKRESP,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                m_apErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+
+                const auto phy = m_apMac->GetWifiPhy(linkId);
+                const auto blockAckDuration =
+                    WifiPhy::CalculateTxDuration(psdu, txVector, phy->GetPhyBand());
+                const auto cancelAfter = blockAckDuration + phy->GetSifs();
+                const auto transitionEnd = cancelAfter + m_transitionDelay.at(0);
+
+                Simulator::Schedule(cancelAfter, [=, this] {
+                    const auto acBe = m_apMac->GetQosTxop(AC_BE);
+                    NS_TEST_ASSERT_MSG_EQ(
+                        acBe->GetTxopStartTime(linkId).has_value(),
+                        true,
+                        "The original TXOP should still be held before cancellation");
+                    checkTransDelayStarted(false, "before PIFS recovery is cancelled");
+
+                    // Deliver a grant to an empty AC while the original AC is waiting for PIFS.
+                    m_apMac->GetFrameExchangeManager(linkId)->StartTransmission(
+                        m_apMac->GetQosTxop(AC_VO),
+                        phy->GetChannelWidth());
+                    NS_TEST_EXPECT_MSG_EQ(acBe->GetTxopStartTime(linkId).has_value(),
+                                          false,
+                                          "The grant should terminate the original TXOP");
+                });
+                Simulator::Schedule(cancelAfter + TimeStep(1), [=] {
+                    checkTransDelayStarted(true, "immediately after PIFS recovery is cancelled");
+                });
+                Simulator::Schedule(transitionEnd - TimeStep(1), [=] {
+                    checkTransDelayStarted(true, "before the transition delay expires");
+                });
+                Simulator::Schedule(transitionEnd + TimeStep(1), [=] {
+                    checkTransDelayStarted(false, "after the transition delay expires");
+                });
+            });
+        break;
+    case BA_NO_RXSTART_MEDIUM_BUSY_PIFS_RECOVERY:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_BACKRESP,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                const auto phyHdrDuration =
+                    WifiPhy::CalculatePhyPreambleAndHeaderDuration(txVector);
+
+                GenerateInterference(m_apMac->GetWifiPhy(m_auxPhyLinkId), phyHdrDuration);
+
+                const auto staPhy = m_staMacs[0]->GetWifiPhy(linkId);
+                const auto txDuration =
+                    WifiPhy::CalculateTxDuration(psdu, txVector, staPhy->GetPhyBand());
+
+                // A SIFS after the end of the BlockAck frame, generate interference so that PIFS
+                // recovery fails. The duration of the interference is such that the main PHY
+                // completes its switch to the preferred link an AIFS after the end of the
+                // interference
+                const auto mediumBusyDelay = staPhy->GetSifs();
+                const auto mediumBusyDuration =
+                    staPhy->GetSlot() + EMLSR_RX_PHY_START_DELAY + m_transitionDelay.at(0) -
+                    staPhy->GetSifs() -
+                    staPhy->GetSlot() * m_apMac->GetQosTxop(AC_BE)->GetAifsn(m_auxPhyLinkId);
+
+                Simulator::Schedule(txDuration + mediumBusyDelay, [=, this] {
+                    GenerateInterference(m_apMac->GetWifiPhy(m_auxPhyLinkId), mediumBusyDuration);
+                });
+
+                const auto emlsrWaitTime = staPhy->GetPifs() + EMLSR_RX_PHY_START_DELAY;
+                Simulator::Schedule(txDuration + emlsrWaitTime - TimeStep(1), [=, this] {
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        false,
+                        "Main PHY shall not be switching before the expected amount of time is "
+                        "elapsed since the BlockAck response");
+                });
+                Simulator::Schedule(txDuration + emlsrWaitTime + TimeStep(1), [=, this] {
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        true,
+                        "Main PHY shall be switching once the expected amount of time is "
+                        "elapsed since the BlockAck response");
+                });
+                Simulator::Schedule(txDuration + staPhy->GetPifs() - TimeStep(1), [=] {
+                    checkTransDelayStarted(
+                        false,
+                        "before a PIFS is elapsed since the end of BlockAck transmission");
+                });
+                Simulator::Schedule(txDuration + staPhy->GetPifs() + TimeStep(1), [=] {
+                    checkTransDelayStarted(true, "a PIFS after the end of BlockAck transmission");
+                });
+            });
+        break;
+    case INVOKE_BACKOFF_PROCEDURE:
+        m_events.emplace_back(
+            WIFI_MAC_CTL_BACKRESP,
+            [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+                const auto phyHdrDuration =
+                    WifiPhy::CalculatePhyPreambleAndHeaderDuration(txVector);
+
+                const auto apPhy = m_apMac->GetWifiPhy(m_auxPhyLinkId);
+                GenerateInterference(apPhy, phyHdrDuration);
+
+                const auto ackTimeout = apPhy->GetSlot() + phyHdrDuration;
+                Simulator::Schedule(ackTimeout - TimeStep(1), [=] {
+                    checkTransDelayStarted(false, "before the end of BlockAck PHY header");
+                });
+                Simulator::Schedule(ackTimeout + TimeStep(1), [=, this] {
+                    checkTransDelayStarted(true, "after the end of BlockAck PHY header");
+                    // set a backoff value such that TXOP resumes while the main PHY is switching
+                    // back to the preferred link and the main PHY switch ends before the padding of
+                    // the next ICF starts
+                    const auto acBe = m_apMac->GetQosTxop(AC_BE);
+                    acBe->StartBackoffNow(3, linkId);
+                    m_apMac->GetChannelAccessManager(linkId)->NotifyBackoffGenerated(acBe);
+                });
+                Simulator::Schedule(ackTimeout + m_transitionDelay.at(0) - TimeStep(1), [=] {
+                    checkTransDelayStarted(
+                        true,
+                        "before the end of transition delay period after BlockAck PHY header");
+                });
+                Simulator::Schedule(ackTimeout + m_transitionDelay.at(0) + TimeStep(1), [=] {
+                    checkTransDelayStarted(
+                        false,
+                        "after the end of transition delay period after BlockAck PHY header");
+                });
+            });
+        break;
+    default:;
+    }
+
+    // second ICF sent by the AP on the aux PHY link
+    m_events.emplace_back(
+        WIFI_MAC_CTL_TRIGGER,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  m_auxPhyLinkId,
+                                  "Trigger Frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1().IsBroadcast(),
+                                  true,
+                                  "Incorrect receiver address for Trigger Frame");
+
+            if (m_scenario == MEDIUM_IDLE_SINCE_TX_PIFS_RECOVERY_1)
+            {
+                NS_TEST_EXPECT_MSG_EQ(m_ackTimeout,
+                                      Simulator::Now(),
+                                      "Expected the second ICF to be sent at ack timeout");
+            }
+            else if ((m_scenario == BA_RX_FAILED_PIFS_RECOVERY) ||
+                     (m_scenario == BA_NO_RXSTART_PIFS_RECOVERY))
+            {
+                NS_TEST_EXPECT_MSG_EQ(m_txopResumeTime,
+                                      Simulator::Now(),
+                                      "Expected the second ICF to be sent after a PIFS interval");
+            }
+            else if (m_scenario == INVOKE_BACKOFF_PROCEDURE)
+            {
+                const auto txopStartTime = m_apMac->GetQosTxop(AC_BE)->GetTxopStartTime(linkId);
+                NS_TEST_EXPECT_MSG_EQ((txopStartTime && (*txopStartTime < Simulator::Now())),
+                                      true,
+                                      "Second ICF expected to be sent in same TXOP as first one");
+                NS_TEST_EXPECT_MSG_EQ(
+                    m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                    true,
+                    "Main PHY shall be switching at the ICF TX start");
+
+                const auto txDuration =
+                    WifiPhy::CalculateTxDuration(psdu,
+                                                 txVector,
+                                                 m_staMacs[0]->GetWifiPhy(linkId)->GetPhyBand());
+                Simulator::Schedule(txDuration - m_paddingDelay.at(0), [this] {
+                    NS_TEST_EXPECT_MSG_EQ(
+                        m_staMacs[0]->GetDevice()->GetPhy(m_mainPhyId)->IsStateSwitching(),
+                        false,
+                        "Main PHY shall not be switching when the padding of the ICF starts");
+                });
+            }
+        });
+
+    m_events.emplace_back(WIFI_MAC_CTL_CTS);
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId,
+                                  +m_auxPhyLinkId,
+                                  "Retransmitted QoS data frame not sent on aux PHY link");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetAddr1(),
+                                  m_staMacs[0]->GetFrameExchangeManager(linkId)->GetAddress(),
+                                  "Retransmitted QoS data frame not addressed to EMLSR client");
+            // reset error model list
+            m_staErrorModel->SetList({});
+        });
+
+    m_events.emplace_back(WIFI_MAC_CTL_BACKRESP);
+
+    if (m_apMac->GetQosTxop(AC_BE)->GetTxopLimit(m_auxPhyLinkId).IsStrictlyPositive())
+    {
+        m_events.emplace_back(WIFI_MAC_CTL_END);
+    }
+}
+
+void
+EmlsrTransitionDelayTest::DoRun()
+{
+    Simulator::ScheduleNow(
+        [this] { NS_LOG_INFO("Starting simulation for scenario " << GetScenarioStr(m_scenario)); });
+
+    Simulator::ScheduleNow(&EmlsrTransitionDelayTest::InsertEvents, this);
+
+    Simulator::Stop(m_duration);
+    Simulator::Run();
+
+    NS_TEST_EXPECT_MSG_EQ(m_events.empty(), true, "Not all events took place");
+
+    Simulator::Destroy();
+}
+
 WifiEmlsrBasicExchangesTestSuite::WifiEmlsrBasicExchangesTestSuite()
     : TestSuite("wifi-emlsr-basic-exchanges", Type::UNIT)
 {
@@ -3146,6 +3758,17 @@ WifiEmlsrBasicExchangesTestSuite::WifiEmlsrBasicExchangesTestSuite()
         for (const auto protectSingleExchange : {true, false})
         {
             AddTestCase(new EmlsrUlOfdmaTest(enableBsrp, protectSingleExchange),
+                        TestCase::Duration::QUICK);
+        }
+    }
+
+    for (const auto keepProtectedAttrib : {true, false})
+    {
+        for (uint8_t scenario = 0; scenario < EmlsrTransitionDelayTest::COUNT; ++scenario)
+        {
+            AddTestCase(new EmlsrTransitionDelayTest(
+                            static_cast<EmlsrTransitionDelayTest::Scenario>(scenario),
+                            keepProtectedAttrib),
                         TestCase::Duration::QUICK);
         }
     }

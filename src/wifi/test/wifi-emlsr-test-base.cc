@@ -487,6 +487,33 @@ EmlsrOperationsTestBase::GetApplication(TrafficDirection dir,
 }
 
 void
+EmlsrOperationsTestBase::GenerateInterference(Ptr<WifiPhy> phy, const Time& duration, Watt_u power)
+{
+    auto rxPhy = DynamicCast<SpectrumWifiPhy>(phy);
+    NS_TEST_ASSERT_MSG_NE(rxPhy, nullptr, "Expected the given PHY to be a SpectrumWifiPhy");
+    const auto& spectrumPhyInterfaces = rxPhy->GetSpectrumPhyInterfaces();
+
+    for (const auto& [range, interface] : spectrumPhyInterfaces)
+    {
+        if (!interface->GetRxSpectrumModel())
+        {
+            // we may have created a PHY interface but never set a frequency channel
+            // comprised in the frequency range associated with that PHY interface,
+            // thus the RX spectrum model may have not been created
+            continue;
+        }
+
+        auto psd = Create<SpectrumValue>(interface->GetRxSpectrumModel());
+        *psd = power;
+        auto spectrumSignalParams = Create<SpectrumSignalParameters>();
+        spectrumSignalParams->duration = duration;
+        spectrumSignalParams->psd = psd;
+
+        rxPhy->StartRx(spectrumSignalParams, interface);
+    }
+}
+
+void
 EmlsrOperationsTestBase::StaAssociated(uint16_t aid, Mac48Address /* addr */)
 {
     if (m_lastAid == aid)

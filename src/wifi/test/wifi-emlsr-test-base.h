@@ -103,6 +103,15 @@ class EmlsrOperationsTestBase : public TestCase
                                            uint8_t priority = 0) const;
 
     /**
+     * Generate interference for the given PHY for the given duration.
+     *
+     * @param phy the given PHY
+     * @param duration the duration of the interference
+     * @param power the power of the interference
+     */
+    void GenerateInterference(Ptr<WifiPhy> phy, const Time& duration, Watt_u power = Watt_u{0.1});
+
+    /**
      * Check whether QoS data unicast transmissions addressed to the given destination on the
      * given link are blocked or unblocked for the given reason on the given device.
      *
@@ -222,7 +231,6 @@ class EmlsrOperationsTestBase : public TestCase
     std::map<std::size_t, std::shared_ptr<EmlsrMainPhySwitchTrace>>
         m_traceInfo; ///< EMLSR client ID-indexed map of trace info from last main PHY switch
 
-  private:
     /**
      * Callback connected to the ApWifiMac's AssociatedSta trace source.
      * Start generating traffic (if needed) when all stations are associated.
@@ -231,6 +239,7 @@ class EmlsrOperationsTestBase : public TestCase
      */
     void StaAssociated(uint16_t aid, Mac48Address /* addr */);
 
+  private:
     /**
      * Callback connected to the QosTxop's BaEstablished trace source of the AP's BE AC.
      *
