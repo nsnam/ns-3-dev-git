@@ -1480,11 +1480,20 @@ considered aux PHYs.
 The PHY instance acting as main PHY is configured through the ``MainPhyId`` attribute of the EMLSR
 Manager base class. Such a class also enables to define the TX/RX capabilities of the aux PHYs:
 
-* the ``AuxPhyMaxModClass`` attribute indicates the maximum modulation class supported by aux PHYs
+* the ``AuxPhyMaxModClass`` attribute sets the maximum modulation class supported by aux PHYs,
+  capped at the maximum for the configured Wi-Fi standard
 * the ``AuxPhyChannelWidth`` attribute indicates the maximum channel width (MHz) supported by aux
   PHYs. The value of this attribute may be automatically capped based on the maximum supported
   modulation class.
 * the ``AuxPhyTxCapable`` attribute indicates whether aux PHYs are capable of transmitting frames
+
+For a PPDU whose modulation class is supported by the configured standard but exceeds
+``AuxPhyMaxModClass``, the aux PHY attempts to detect the preamble and decode the PHY header fields
+defined by its maximum modulation class. If those fields are decoded, it drops the PPDU at the
+first unsupported field and stays in ``CCA_BUSY`` through the end of the PPDU. Preamble detection
+can therefore mark the medium busy for signals below the energy-detection threshold. The PHY fires
+``PhyRxPayloadBegin`` with a zero payload duration and reports ``DETECTED_UNSUPPORTED_MODULATION``
+through ``PhyRxPpduDrop`` and, for an addressed PSDU, ``PhyRxDrop``.
 
 The EMLSR Manager base class also provides the ``PutAuxPhyToSleep`` attribute to control whether
 aux PHYs opportunistically switch to the sleep state. Specifically, when this attribute is set to
@@ -1540,7 +1549,7 @@ AP MLD transmits a frame that is not addressed to the EMLSR client. When a frame
 EMLSR client terminates, the AP MLD blocks transmissions on all the EMLSR links and starts a
 timer whose duration is the transition delay advertised by the EMLSR client. When the timer
 expires, the EMLSR client is assumed to be back to the listening operations and transmissions on
-all the EMLSR links are unblocked.
+all the EMLSR links are unblocked. For more details, see the :ref:`paragraph <sec-trans-delay>` below.
 
 The padding delay and the transition delay for an EMLSR client can be set through the
 ``EmlsrPaddingDelay`` attribute and the ``EmlsrTransitionDelay`` attribute of the
@@ -1590,6 +1599,141 @@ Once such UL TXOP terminates, the main PHY is switched back to operate on link 1
 If the aux PHY is not TX capable, the behavior is determined by the specific EMLSR Manager subclass.
 The Default EMLSR Manager simply does nothing, i.e., the transmit opportunity gained by the aux
 PHY is just dropped.
+
+.. _sec-trans-delay:
+
+When the AP MLD starts the transition delay timer
+-------------------------------------------------
+The AP MLD assumes that an EMLSR client switches back to listening operations and therefore starts
+the transition delay timer in the following cases:
+
+* the AP MLD transmits a frame that is not addressed to the EMLSR client that is involved in the
+  ongoing DL TXOP; the transition delay timer is started after a delay that is provided by the AP
+  EMLSR Manager (see below)
+* the AP MLD receives a frame from another STA in response to a frame addressed to multiple STAs
+  including the EMLSR client (this is the case when a DL MU PPDU is acknowledged in SU format and
+  the EMLSR client is not the STA selected for implicitly acknowledging the received PSDU)
+* the AP MLD received an RTS from an EMLSR client but it is not going to send a CTS (e.g., because
+  the NAV is set)
+* the AP MLD detects that the EMLSR client terminates the UL TXOP of which it is the holder
+* if the ``AdvancedApEmlsrManager`` (see below) is used and configured to use the MAC header
+  information notified by the PHY and with the ``WaitTransDelayOnPsduRxError`` attribute set to true,
+  a transition delay timer is started a response timeout after the failed reception of a PSDU sent
+  by the EMLSR client to start an UL TXOP
+* A CTS timeout occurs after that the AP MLD sent an MU-RTS to an EMLSR client that was already
+  involved in the ongoing DL TXOP
+* the EMLSR client does not respond to a Basic or BSRP Trigger Frame soliciting TB PPDUs from
+  multiple STAs and at least another STA replied (hence, the transmission is successful)
+* the EMLSR client does not send a BlockAck after an MU-BAR soliciting TB PPDUs from multiple STAs
+  and at least another STA replied (hence, the transmission is successful)
+* the AP MLD resumes a TXOP after PIFS recovery and the medium has been idle since the last frame
+  transmitted by the AP MLD; the AP MLD assumes that the EMLSR client did not correctly receive the
+  frame sent by the AP and switched back to listening operation at the end of the frame transmission,
+  thus the AP MLD starts a transition delay timer whose duration is the transition delay minus the
+  time elapsed since the end of the transmission of the last frame sent by the AP MLD. This applies
+  to EMLSR clients whose expected response was not received
+* the AP MLD terminates a DL TXOP and releases the channel; the transition delay timer is possibly
+  started based on the logic described below (for reference, some cases are shown in Fig. :ref:`fig-trans-delay-pifs-recovery`).
+
+.. _fig-trans-delay-pifs-recovery:
+
+.. figure:: figures/trans-delay-pifs-recovery.*
+   :align: center
+
+   Various scenarios illustrating when the AP MLD starts transition delay
+
+In case (II.4), the AP MLD uses the failed PIFS recovery check as its local indication that the
+TXOP has ended and starts the advertised transition delay immediately. The EMLSR client still waits
+for a PHY-RXSTART indication until PIFS plus the PHY receive-start delay has elapsed after its
+BlockAck. The AP MLD's timer therefore starts one PHY receive-start delay (20 microseconds) before
+the client starts switching back in this example. If the advertised transition delay is shorter than
+the client's remaining wait plus its channel switch time, the AP MLD can unblock transmissions to
+the client before it returns to listening operation.
+
+Upon channel release, the AP MLD computes when to start the transition delay timer for its
+protected EMLSR clients:
+
+.. code-block:: text
+
+  delay = 0
+  if (the channel release reason is OTHER and the response timer's deadline equals now)
+  {
+      if (no stations are left to respond)
+      {
+          // TX succeeded and we do not attempt to start another frame exchange because the
+          // TXOP limit is zero or the remaining TXOP time is <= SIFS;
+          // the EMLSR client just started switching back to listening operation since
+          // it detected the TXOP end because Duration/ID <= SIFS
+          delay = 0
+      }
+      else
+      {
+          // we get here if TX failed AND PIFS recovery is not attempted (i.e., this is the TXOP
+          // initial frame OR the TXOP limit is zero OR the TXNAV is <= now + PIFS)
+          if (the medium has been idle since the end of last TX)
+          {
+              // it is likely that the EMLSR client did not receive the frame sent to it and
+              // started switching back to listening operation at the end of last TX
+              // (e.g., case (I.1))
+              delay = -sinceLastTxEndTime
+          }
+          else
+          {
+              // the medium has been busy since the end of last TX; given that TXOP limit is zero
+              // or the TXNAV is <= now + PIFS (this cannot be the TXOP initial frame because an
+              // EMLSR client that does not respond to the ICF is not considered protected), the
+              // EMLSR client switches back to listening operation when the channel is idle again
+              // (e.g., cases (I.2) or (I.3))
+              delay = delayUntilIdle
+          }
+      }
+  }
+  else if (the channel release reason is PIFS_RECOVERY_FAILED)
+  {
+      // TX failed, PIFS recovery was attempted but it failed because the medium has not been idle
+      // during the last PIFS interval
+      // (e.g., case (II.4))
+      delay = 0
+  }
+  else if (the channel release reason is INSUFFICIENT_TIME_FOR_CF_END)
+  {
+      // the TXNAV is still set, with too little time left to send a CF-End. This check is made
+      // a SIFS after the last frame in the TXOP, while EMLSR clients are still waiting for a
+      // slot plus the PHY receive-start delay before switching back to listening operation
+      delay = min(slot + RxPhyStartDelay, TXNAV - now)
+  }
+
+  start transition delay timer after the computed delay
+
+Upon resuming an ongoing TXOP after PIFS recovery, the AP MLD applies the following logic to each
+EMLSR client whose expected response was not received:
+
+.. code-block:: text
+
+  if the medium has been idle since the end of last TX
+  {
+      // no response from EMLSR client
+      // (e.g., case (II.1))
+      duration = transition delay - time since end of last TX
+      block queues for duration
+  }
+  else
+  {
+      // nothing to do because the EMLSR client detects the new transmission and
+      // does not switch back to listening operation
+      // (e.g., cases (II.2) or (II.3))
+  }
+
+Upon invoking the backoff procedure in the attempt to resume an ongoing TXOP after a TX failure:
+
+.. code-block:: text
+
+  Start the transition delay timer for each EMLSR client whose expected response was not received.
+
+Both PIFS recovery and the backoff procedure remove protection from EMLSR clients whose expected
+response was not received. A subsequent transmission to one of these clients requires an ICF.
+In a multi-user exchange, clients that replied retain their protection through these recovery
+procedures.
 
 MediumSyncDelay timer
 ---------------------
@@ -1648,6 +1792,7 @@ Otherwise, it is checked whether it is possible and convenient for the main PHY 
 auxiliary link. The following conditions must all hold in order to request the main PHY to switch
 to the auxiliary link:
 
+* the aux PHY is in the ``IDLE`` state and is not receiving a PHY header
 * the main PHY is not in TX state
 * the main PHY is not switching (unless switching can be interrupted, see below) nor is it trying
   to get channel access on another auxiliary link

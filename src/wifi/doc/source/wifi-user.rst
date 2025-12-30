@@ -1820,9 +1820,9 @@ method to conveniently set the type of EMLSR Manager and its attributes:
                           "MainPhyId",
                           UintegerValue(1),
                           "EmlsrPaddingDelay",
-                          TimeValue(MicroSeconds(32)),
+                          TimeValue(MicroSeconds(64)),
                           "EmlsrTransitionDelay",
-                          TimeValue(MicroSeconds(128)),
+                          TimeValue(MicroSeconds(64)),
                           "SwitchAuxPhy",
                           BooleanValue(false),
                           "AuxPhyChannelWidth",
@@ -1830,7 +1830,11 @@ method to conveniently set the type of EMLSR Manager and its attributes:
   NetDeviceContainer staDevice = wifi.Install(wifiPhy, wifiMac, sta);
   devices.Add(staDevice);
 
-Note that the channel switch delay should be less than the transition delay:
+When a main PHY switch uses the configured ``ChannelSwitchDelay``, the EMLSR Manager logs a warning
+if the delay exceeds the greater of the advertised transition delay and PIFS. The advertised
+padding delay controls the padding of the initial control frame (ICF).
+
+The following example sets the channel switch delay to 50 microseconds:
 
 .. sourcecode:: cpp
 
@@ -1841,5 +1845,5 @@ Note that the channel switch delay should be less than the transition delay:
   phy.AddChannel(spectrumChannel2_4Ghz, WIFI_SPECTRUM_2_4_GHZ);
   phy.AddChannel(spectrumChannel5Ghz, WIFI_SPECTRUM_5_GHZ);
   phy.AddChannel(spectrumChannel6Ghz, WIFI_SPECTRUM_6_GHZ);
-  phy.Set("ChannelSwitchDelay", TimeValue(MicroSeconds(100)));
+  phy.Set("ChannelSwitchDelay", TimeValue(MicroSeconds(50)));
 

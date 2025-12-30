@@ -46,10 +46,14 @@ AdvancedApEmlsrManager::GetTypeId()
                           MakeBooleanChecker())
             .AddAttribute(
                 "WaitTransDelayOnPsduRxError",
-                "If true, the AP MLD waits for a response timeout after a PSDU reception "
-                "error before starting the transition delay for the EMLSR client that "
-                "sent the failed PSDU. Otherwise, the AP MLD does not start the "
-                "transition delay timer for the EMLSR client that sent the failed PSDU.",
+                "If true and information about the MAC header of the MPDU being received is "
+                "notified by the PHY and used by this manager, the AP MLD waits for a response "
+                "timeout after a PSDU reception error before starting the transition delay for the "
+                "EMLSR client that sent the failed PSDU to start an UL TXOP. Otherwise, the AP MLD "
+                "simply unblocks transmissions on all other EMLSR links, provided that MAC header "
+                "information is used (otherwise, the AP MLD does not know which STA sent the "
+                "failed PSDU), and does not start the transition delay timer for the EMLSR client "
+                "that sent the failed PSDU",
                 BooleanValue(true),
                 MakeBooleanAccessor(&AdvancedApEmlsrManager::m_waitTransDelayOnPsduRxError),
                 MakeBooleanChecker())
