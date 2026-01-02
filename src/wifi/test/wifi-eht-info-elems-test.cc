@@ -586,6 +586,104 @@ BasicMultiLinkElementTest::DoRun()
  * @ingroup wifi-test
  * @ingroup tests
  *
+ * @brief Test Multi-Link Element (Reconfiguration variant) serialization and deserialization
+ */
+class ReconfigMultiLinkElementTest : public HeaderSerializationTestCase
+{
+  public:
+    /**
+     * Constructor
+     */
+    ReconfigMultiLinkElementTest();
+    ~ReconfigMultiLinkElementTest() override = default;
+
+    /**
+     * Get a Multi-Link Element including the given Common Info field and the
+     * given Per-STA Profile Subelements
+     *
+     * @param commonInfo the given Common Info field
+     * @param subelements the given set of Per-STA Profile Subelements
+     * @return a Multi-Link Element
+     */
+    MultiLinkElement GetMultiLinkElement(
+        const CommonInfoReconfigurationMle& commonInfo,
+        std::vector<MultiLinkElement::PerStaProfileSubelement> subelements);
+
+  private:
+    void DoRun() override;
+};
+
+ReconfigMultiLinkElementTest::ReconfigMultiLinkElementTest()
+    : HeaderSerializationTestCase(
+          "Check serialization and deserialization of Reconfiguration variant Multi-Link elements")
+{
+}
+
+MultiLinkElement
+ReconfigMultiLinkElementTest::GetMultiLinkElement(
+    const CommonInfoReconfigurationMle& commonInfo,
+    std::vector<MultiLinkElement::PerStaProfileSubelement> subelements)
+{
+    MultiLinkElement mle(MultiLinkElement::RECONFIGURATION_VARIANT);
+
+    if (commonInfo.m_mldMacAddress.has_value())
+    {
+        mle.SetMldMacAddress(*commonInfo.m_mldMacAddress);
+    }
+    if (commonInfo.m_targetApMldMacAddress.has_value())
+    {
+        mle.SetTargetApMldMacAddress(*commonInfo.m_targetApMldMacAddress);
+    }
+
+    for (std::size_t i = 0; i < subelements.size(); ++i)
+    {
+        mle.AddPerStaProfileSubelement();
+        mle.GetPerStaProfile(i) = std::move(subelements[i]);
+    }
+
+    return mle;
+}
+
+void
+ReconfigMultiLinkElementTest::DoRun()
+{
+    // Common Info without any optional field
+    CommonInfoReconfigurationMle commonInfo{};
+    auto deserMle = TestHeaderSerialization(GetMultiLinkElement(commonInfo, {}));
+    NS_TEST_EXPECT_MSG_EQ(deserMle.GetMldMacAddress().has_value(),
+                          false,
+                          "MLD MAC Address should not be present in Common Info when not set");
+    NS_TEST_EXPECT_MSG_EQ(
+        deserMle.GetTargetApMldMacAddress().has_value(),
+        false,
+        "Target AP MLD MAC Address should not be present in Common Info when not set");
+
+    // Common Info without Target AP MLD MAC Address
+    commonInfo.m_mldMacAddress = Mac48Address("01:23:45:67:89:ab");
+    deserMle = TestHeaderSerialization(GetMultiLinkElement(commonInfo, {}));
+    NS_TEST_EXPECT_MSG_EQ(deserMle.GetMldMacAddress().has_value(),
+                          true,
+                          "MLD MAC Address should be present in Common Info when set");
+    NS_TEST_EXPECT_MSG_EQ(
+        deserMle.GetTargetApMldMacAddress().has_value(),
+        false,
+        "Target AP MLD MAC Address should not be present in Common Info when not set");
+
+    // Common Info with Target AP MLD MAC Address
+    commonInfo.m_targetApMldMacAddress = Mac48Address("ab:89:67:45:23:01");
+    deserMle = TestHeaderSerialization(GetMultiLinkElement(commonInfo, {}));
+    NS_TEST_EXPECT_MSG_EQ(deserMle.GetMldMacAddress().has_value(),
+                          true,
+                          "MLD MAC Address should be present in Common Info when set");
+    NS_TEST_EXPECT_MSG_EQ(deserMle.GetTargetApMldMacAddress().has_value(),
+                          true,
+                          "Target AP MLD MAC Address should be present in Common Info when set");
+}
+
+/**
+ * @ingroup wifi-test
+ * @ingroup tests
+ *
  * @brief Test Reduced Neighbor Report serialization and deserialization
  */
 class ReducedNeighborReportTest : public HeaderSerializationTestCase
@@ -1366,6 +1464,7 @@ WifiEhtInfoElemsTestSuite::WifiEhtInfoElemsTestSuite()
     : TestSuite("wifi-eht-info-elems", Type::UNIT)
 {
     AddTestCase(new BasicMultiLinkElementTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ReconfigMultiLinkElementTest(), TestCase::Duration::QUICK);
     AddTestCase(new ReducedNeighborReportTest(), TestCase::Duration::QUICK);
     AddTestCase(new WifiEhtCapabilitiesIeTest(false, MHz_u{20}), TestCase::Duration::QUICK);
     AddTestCase(new WifiEhtCapabilitiesIeTest(true, MHz_u{20}), TestCase::Duration::QUICK);
