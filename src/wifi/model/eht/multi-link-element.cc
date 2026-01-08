@@ -32,6 +32,8 @@ MultiLinkElement::MultiLinkElement(Variant variant, ContainingFrame frame)
     SetVariant(variant);
 }
 
+MultiLinkElement::~MultiLinkElement() = default;
+
 WifiInformationElementId
 MultiLinkElement::ElementId() const
 {

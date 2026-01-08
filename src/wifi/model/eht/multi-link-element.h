@@ -93,6 +93,7 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
      * @param frame the management frame containing this Multi-Link Element
      */
     MultiLinkElement(Variant variant, ContainingFrame frame = {});
+    ~MultiLinkElement() override;
 
     WifiInformationElementId ElementId() const override;
     WifiInformationElementId ElementIdExt() const override;

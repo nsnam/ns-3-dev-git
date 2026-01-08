@@ -19,6 +19,8 @@
 
 #include "ns3/header.h"
 #include "ns3/mac48-address.h"
+#include "ns3/multi-link-element.h"
+#include "ns3/smd-bss-transition-parameters.h"
 #include "ns3/wifi-export.h"
 
 #include <list>
@@ -706,6 +708,52 @@ class WIFI_EXPORT MgtEmlOmn : public Header
     uint8_t m_dialogToken{0};                             //!< Dialog Token
     EmlControl m_emlControl{};                            //!< EML Control field
     std::optional<EmlsrParamUpdate> m_emlsrParamUpdate{}; //!< EMLSR Parameter Update field
+};
+
+/**
+ * @ingroup wifi
+ * Implement the header for Action frames of type UHR Link Reconfiguration Request.
+ * See IEEE P802.11bn/D2.2 Section 9.6.43.2 and Table 9-658bb.
+ */
+class WIFI_EXPORT UhrLinkReconfigurationRequest : public Header
+{
+  public:
+    /**
+     * UHR Link Reconfiguration Request Type enumeration
+     * See IEEE P802.11bn/D2.2 Table 9-658bc
+     */
+    enum Type : uint8_t
+    {
+        ST_PREPARATION = 0,
+        ST_EXECUTION = 1,
+        OMP_REQUEST = 3,
+    };
+
+    /**
+     * Constructor
+     * @param type the UHR Link Reconfiguration Request type
+     */
+    explicit UhrLinkReconfigurationRequest(Type type);
+    UhrLinkReconfigurationRequest() = default;
+    ~UhrLinkReconfigurationRequest() override = default;
+
+    /**
+     * Register this type.
+     * @return The TypeId.
+     */
+    static TypeId GetTypeId();
+    TypeId GetInstanceTypeId() const override;
+    uint32_t GetSerializedSize() const override;
+    void Serialize(Buffer::Iterator start) const override;
+    uint32_t Deserialize(Buffer::Iterator start) override;
+    void Print(std::ostream& os) const override;
+
+    uint8_t m_dialogToken{0};    //!< Dialog Token
+    Type m_type{ST_PREPARATION}; //!< Type
+
+    MultiLinkElement m_mle{}; //!< Multi-Link Element (Reconfiguration)
+    std::optional<SmdBssTransitionParameters>
+        m_smdBssTransitionParameters; //!< SMD BSS Transition Parameters element (optional)
 };
 
 /**
