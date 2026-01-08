@@ -1572,6 +1572,104 @@ UhrLinkReconfigurationRequest::Print(std::ostream& os) const
 }
 
 /***************************************************
+ *     UHR Link Reconfiguration Response
+ ****************************************************/
+
+NS_OBJECT_ENSURE_REGISTERED(UhrLinkReconfigurationResponse);
+
+UhrLinkReconfigurationResponse::UhrLinkReconfigurationResponse(
+    UhrLinkReconfigurationResponse::Type type)
+    : m_type{type}
+{
+}
+
+TypeId
+UhrLinkReconfigurationResponse::GetTypeId()
+{
+    static TypeId tid = TypeId("ns3::MgtUhrLinkReconfigurationResponse")
+                            .SetParent<Header>()
+                            .SetGroupName("Wifi")
+                            .AddConstructor<UhrLinkReconfigurationResponse>();
+    return tid;
+}
+
+TypeId
+UhrLinkReconfigurationResponse::GetInstanceTypeId() const
+{
+    return GetTypeId();
+}
+
+uint32_t
+UhrLinkReconfigurationResponse::GetSerializedSize() const
+{
+    uint32_t size = 1; // Dialog Token
+    size += 1;         // Message Type
+    size += m_statusCode.GetSerializedSize();
+    size += m_mle.has_value() ? m_mle->GetSerializedSize() : 0;
+    size += m_smdBssTransitionParameters.has_value()
+                ? m_smdBssTransitionParameters->GetSerializedSize()
+                : 0;
+    return size;
+}
+
+void
+UhrLinkReconfigurationResponse::Serialize(Buffer::Iterator start) const
+{
+    Buffer::Iterator i = start;
+    i.WriteU8(m_dialogToken);
+    i.WriteU8(m_type);
+    i = m_statusCode.Serialize(i);
+    i = m_mle.has_value() ? m_mle->Serialize(i) : i;
+    i = m_smdBssTransitionParameters.has_value() ? m_smdBssTransitionParameters->Serialize(i) : i;
+}
+
+uint32_t
+UhrLinkReconfigurationResponse::Deserialize(Buffer::Iterator start)
+{
+    Buffer::Iterator i = start;
+    m_dialogToken = i.ReadU8();
+    m_type = static_cast<UhrLinkReconfigurationResponse::Type>(i.ReadU8());
+    i = m_statusCode.Deserialize(i);
+
+    m_mle.emplace();
+    auto tmp = i;
+    i = m_mle->DeserializeIfPresent(i);
+    if (i.GetDistanceFrom(tmp) == 0)
+    {
+        m_mle.reset();
+    }
+
+    m_smdBssTransitionParameters.emplace(
+        static_cast<SmdBssTransitionParameters::ContainingFrameType>(
+            (m_type == ST_PREPARATION)
+                ? SmdBssTransitionParameters::ContainingFrameType::ST_PREPARATION_RESPONSE
+                : SmdBssTransitionParameters::ContainingFrameType::ST_EXECUTION_RESPONSE));
+    tmp = i;
+    i = m_smdBssTransitionParameters->DeserializeIfPresent(i);
+    if (i.GetDistanceFrom(tmp) == 0)
+    {
+        m_smdBssTransitionParameters.reset();
+    }
+
+    return i.GetDistanceFrom(start);
+}
+
+void
+UhrLinkReconfigurationResponse::Print(std::ostream& os) const
+{
+    os << "Dialog Token=" << +m_dialogToken << " Type=" << +m_type
+       << " Status Code=" << m_statusCode;
+    if (m_mle.has_value())
+    {
+        os << " MLE=" << *m_mle;
+    }
+    if (m_smdBssTransitionParameters.has_value())
+    {
+        os << " SMD BSS Transition Parameters=" << *m_smdBssTransitionParameters;
+    }
+}
+
+/***************************************************
  *                 FILS Discovery
  ****************************************************/
 

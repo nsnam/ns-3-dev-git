@@ -758,6 +758,52 @@ class WIFI_EXPORT UhrLinkReconfigurationRequest : public Header
 
 /**
  * @ingroup wifi
+ * Implement the header for Action frames of type UHR Link Reconfiguration Response.
+ * See IEEE P802.11bn/D2.2 Section 9.6.43.3 and Table 9-658bd.
+ */
+class WIFI_EXPORT UhrLinkReconfigurationResponse : public Header
+{
+  public:
+    /**
+     * UHR Link Reconfiguration Response Type enumeration
+     * See IEEE P802.11bn/D2.2 Table 9-658be
+     */
+    enum Type : uint8_t
+    {
+        ST_PREPARATION = 0,
+        ST_EXECUTION = 1,
+    };
+
+    /**
+     * Constructor
+     * @param type the UHR Link Reconfiguration Response type
+     */
+    explicit UhrLinkReconfigurationResponse(Type type);
+    UhrLinkReconfigurationResponse() = default;
+    ~UhrLinkReconfigurationResponse() override = default;
+
+    /**
+     * Register this type.
+     * @return The TypeId.
+     */
+    static TypeId GetTypeId();
+    TypeId GetInstanceTypeId() const override;
+    uint32_t GetSerializedSize() const override;
+    void Serialize(Buffer::Iterator start) const override;
+    uint32_t Deserialize(Buffer::Iterator start) override;
+    void Print(std::ostream& os) const override;
+
+    uint8_t m_dialogToken{0};    //!< Dialog Token
+    Type m_type{ST_PREPARATION}; //!< Message Type
+    StatusCode m_statusCode{};   //!< Status Code
+
+    std::optional<MultiLinkElement> m_mle; //!< Multi-Link Element (Basic)
+    std::optional<SmdBssTransitionParameters>
+        m_smdBssTransitionParameters; //!< SMD BSS Transition Parameters element (optional)
+};
+
+/**
+ * @ingroup wifi
  * Implement the FILS (Fast Initial Link Setup) action frame.
  * See sec. 9.6.7.36 of IEEE 802.11-2020 and IEEE 802.11ax-2021.
  */
