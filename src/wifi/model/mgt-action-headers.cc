@@ -1503,7 +1503,7 @@ UhrLinkReconfigurationRequest::UhrLinkReconfigurationRequest(
 TypeId
 UhrLinkReconfigurationRequest::GetTypeId()
 {
-    static TypeId tid = TypeId("ns3::MgtUhrLinkReconfigurationRequest")
+    static TypeId tid = TypeId("ns3::UhrLinkReconfigurationRequest")
                             .SetParent<Header>()
                             .SetGroupName("Wifi")
                             .AddConstructor<UhrLinkReconfigurationRequest>();
@@ -1586,7 +1586,7 @@ UhrLinkReconfigurationResponse::UhrLinkReconfigurationResponse(
 TypeId
 UhrLinkReconfigurationResponse::GetTypeId()
 {
-    static TypeId tid = TypeId("ns3::MgtUhrLinkReconfigurationResponse")
+    static TypeId tid = TypeId("ns3::UhrLinkReconfigurationResponse")
                             .SetParent<Header>()
                             .SetGroupName("Wifi")
                             .AddConstructor<UhrLinkReconfigurationResponse>();
@@ -1666,6 +1666,184 @@ UhrLinkReconfigurationResponse::Print(std::ostream& os) const
     if (m_smdBssTransitionParameters.has_value())
     {
         os << " SMD BSS Transition Parameters=" << *m_smdBssTransitionParameters;
+    }
+}
+
+/***************************************************
+ *     UHR Link Reconfiguration Notify
+ ****************************************************/
+
+NS_OBJECT_ENSURE_REGISTERED(UhrLinkReconfigurationNotify);
+
+UhrLinkReconfigurationNotify::UhrLinkReconfigurationNotify(UhrLinkReconfigurationNotify::Type type)
+    : m_type{type}
+{
+}
+
+TypeId
+UhrLinkReconfigurationNotify::GetTypeId()
+{
+    static TypeId tid = TypeId("ns3::UhrLinkReconfigurationNotify")
+                            .SetParent<Header>()
+                            .SetGroupName("Wifi")
+                            .AddConstructor<UhrLinkReconfigurationNotify>();
+    return tid;
+}
+
+TypeId
+UhrLinkReconfigurationNotify::GetInstanceTypeId() const
+{
+    return GetTypeId();
+}
+
+void
+UhrLinkReconfigurationNotify::DlDataDrainInfo::AllTidsInfo::Serialize(Buffer::Iterator& start) const
+{
+    const uint8_t val =
+        (m_dlDrainingCompleted ? 0x01 : 0x00) | (m_perTidDlBitmapPresent ? 0x02 : 0x00);
+    start.WriteU8(val);
+}
+
+uint16_t
+UhrLinkReconfigurationNotify::DlDataDrainInfo::AllTidsInfo::Deserialize(Buffer::Iterator start)
+{
+    auto i = start;
+    const auto val = i.ReadU8();
+    m_dlDrainingCompleted = val & 0x01;
+    m_perTidDlBitmapPresent = (val >> 1) & 0x01;
+    return i.GetDistanceFrom(start);
+}
+
+uint16_t
+UhrLinkReconfigurationNotify::DlDataDrainInfo::AllTidsInfo::GetSerializedSize() const
+{
+    return 1;
+}
+
+UhrLinkReconfigurationNotify::DlDataDrainInfo::DlDataDrainInfo()
+    : m_allTidsInfo(),
+      m_perTidDlBitmap(m_allTidsInfo.m_perTidDlBitmapPresent)
+{
+}
+
+UhrLinkReconfigurationNotify::DlDataDrainInfo::DlDataDrainInfo(const DlDataDrainInfo& other)
+    : m_allTidsInfo(other.m_allTidsInfo),
+      m_perTidDlBitmap(m_allTidsInfo.m_perTidDlBitmapPresent)
+{
+    m_perTidDlBitmap = other.m_perTidDlBitmap.ToOptional();
+}
+
+UhrLinkReconfigurationNotify::DlDataDrainInfo&
+UhrLinkReconfigurationNotify::DlDataDrainInfo::operator=(const DlDataDrainInfo& other)
+{
+    if (this != &other)
+    {
+        m_allTidsInfo = other.m_allTidsInfo;
+        m_perTidDlBitmap = other.m_perTidDlBitmap.ToOptional();
+    }
+    return *this;
+}
+
+void
+UhrLinkReconfigurationNotify::DlDataDrainInfo::Serialize(Buffer::Iterator& start) const
+{
+    m_allTidsInfo.Serialize(start);
+    if (m_perTidDlBitmap)
+    {
+        start.WriteU8(*m_perTidDlBitmap);
+    }
+}
+
+uint16_t
+UhrLinkReconfigurationNotify::DlDataDrainInfo::Deserialize(Buffer::Iterator start)
+{
+    auto i = start;
+    i.Next(m_allTidsInfo.Deserialize(i));
+    if (m_allTidsInfo.m_perTidDlBitmapPresent)
+    {
+        m_perTidDlBitmap = i.ReadU8();
+    }
+    return i.GetDistanceFrom(start);
+}
+
+uint16_t
+UhrLinkReconfigurationNotify::DlDataDrainInfo::GetSerializedSize() const
+{
+    return m_allTidsInfo.GetSerializedSize() + (m_perTidDlBitmap ? 1 : 0);
+}
+
+void
+UhrLinkReconfigurationNotify::DlDataDrainInfo::Print(std::ostream& os) const
+{
+    os << "DL Draining Completed=" << m_allTidsInfo.m_dlDrainingCompleted;
+    if (m_perTidDlBitmap)
+    {
+        os << " Per-TID DL Bitmap=0x" << std::hex << +*m_perTidDlBitmap << std::dec;
+    }
+}
+
+uint32_t
+UhrLinkReconfigurationNotify::GetSerializedSize() const
+{
+    uint32_t size = 1; // Dialog Token
+    size += 1;         // Type
+    if (m_type == Type::DL_TERMINATION)
+    {
+        size += m_dlDataDrainInfo.value_or(DlDataDrainInfo{}).GetSerializedSize();
+    }
+    size += m_mle.has_value() ? m_mle->GetSerializedSize() : 0;
+    return size;
+}
+
+void
+UhrLinkReconfigurationNotify::Serialize(Buffer::Iterator start) const
+{
+    Buffer::Iterator i = start;
+    i.WriteU8(m_dialogToken);
+    i.WriteU8(m_type);
+    if (m_type == Type::DL_TERMINATION)
+    {
+        auto drainInfo = m_dlDataDrainInfo.value_or(DlDataDrainInfo{});
+        drainInfo.Serialize(i);
+    }
+    i = m_mle.has_value() ? m_mle->Serialize(i) : i;
+}
+
+uint32_t
+UhrLinkReconfigurationNotify::Deserialize(Buffer::Iterator start)
+{
+    Buffer::Iterator i = start;
+    m_dialogToken = i.ReadU8();
+    m_type = static_cast<UhrLinkReconfigurationNotify::Type>(i.ReadU8());
+    if (m_type == Type::DL_TERMINATION)
+    {
+        m_dlDataDrainInfo.emplace();
+        i.Next(m_dlDataDrainInfo->Deserialize(i));
+    }
+
+    m_mle.emplace();
+    auto tmp = i;
+    i = m_mle->DeserializeIfPresent(i);
+    if (i.GetDistanceFrom(tmp) == 0)
+    {
+        m_mle.reset();
+    }
+
+    return i.GetDistanceFrom(start);
+}
+
+void
+UhrLinkReconfigurationNotify::Print(std::ostream& os) const
+{
+    os << "Dialog Token=" << +m_dialogToken << " Type=" << +m_type;
+    if (m_dlDataDrainInfo)
+    {
+        os << " ";
+        m_dlDataDrainInfo->Print(os);
+    }
+    if (m_mle.has_value())
+    {
+        os << " MLE=" << *m_mle;
     }
 }
 

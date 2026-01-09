@@ -804,6 +804,141 @@ class WIFI_EXPORT UhrLinkReconfigurationResponse : public Header
 
 /**
  * @ingroup wifi
+ * Implement the header for Action frames of type UHR Link Reconfiguration Notify.
+ * See IEEE P802.11bn/D2.2 Section 9.6.43.4 and Table 9-658bf.
+ */
+class WIFI_EXPORT UhrLinkReconfigurationNotify : public Header
+{
+  public:
+    /**
+     * UHR Link Reconfiguration Notify Type enumeration
+     * See IEEE P802.11bn/D2.2 Table 9-658bg
+     */
+    enum Type : uint8_t
+    {
+        DL_TERMINATION = 2,
+        OMP_RESPONSE = 3,
+        DSO_CONFIRMATION = 4,
+    };
+
+    /**
+     * Constructor
+     * @param type the UHR Link Reconfiguration Notify type
+     */
+    explicit UhrLinkReconfigurationNotify(Type type);
+    UhrLinkReconfigurationNotify() = default;
+    ~UhrLinkReconfigurationNotify() override = default;
+
+    /**
+     * Register this type.
+     * @return The TypeId.
+     */
+    static TypeId GetTypeId();
+    TypeId GetInstanceTypeId() const override;
+    uint32_t GetSerializedSize() const override;
+    void Serialize(Buffer::Iterator start) const override;
+    uint32_t Deserialize(Buffer::Iterator start) override;
+    void Print(std::ostream& os) const override;
+
+    /**
+     * DL Data Drain Info field
+     * IEEE P802.11bn/D2.2 Figure 9-1562b
+     */
+    struct WIFI_EXPORT DlDataDrainInfo
+    {
+        /**
+         * All-TIDs Info field
+         * IEEE P802.11bn/D2.2 Figure 9-1562c
+         */
+        struct WIFI_EXPORT AllTidsInfo
+        {
+            bool m_dlDrainingCompleted{false};   ///< DL Draining Completed
+            bool m_perTidDlBitmapPresent{false}; ///< Per-TID DL Bitmap Present (do not set, it is
+                                                 ///< set by the OptFieldWithPresenceInd)
+
+            /**
+             * Serialize the All-TIDs Info field
+             *
+             * @param start iterator pointing to where the field should be written to
+             */
+            void Serialize(Buffer::Iterator& start) const;
+
+            /**
+             * Deserialize the All-TIDs Info field
+             *
+             * @param start iterator pointing to where the field should be read from
+             * @return the number of octets read
+             */
+            uint16_t Deserialize(Buffer::Iterator start);
+
+            /**
+             * @return the serialized size in bytes of the All-TIDs Info field
+             */
+            uint16_t GetSerializedSize() const;
+        };
+
+        AllTidsInfo m_allTidsInfo{}; ///< All-TIDs Info field
+        OptFieldWithPresenceInd<uint8_t> m_perTidDlBitmap{
+            m_allTidsInfo.m_perTidDlBitmapPresent}; ///< Per-TID DL Bitmap field
+
+        /**
+         * Constructor
+         */
+        DlDataDrainInfo();
+
+        /**
+         * Copy constructor
+         *
+         * @param other the object to copy from
+         */
+        DlDataDrainInfo(const DlDataDrainInfo& other);
+
+        /**
+         * Copy assignment operator
+         *
+         * @param other the object to assign from
+         * @return a reference to this object
+         */
+        DlDataDrainInfo& operator=(const DlDataDrainInfo& other);
+
+        /**
+         * Serialize the DL Data Drain Info field
+         *
+         * @param start iterator pointing to where the field should be written to
+         */
+        void Serialize(Buffer::Iterator& start) const;
+
+        /**
+         * Deserialize the DL Data Drain Info field
+         *
+         * @param start iterator pointing to where the field should be read from
+         * @return the number of octets read
+         */
+        uint16_t Deserialize(Buffer::Iterator start);
+
+        /**
+         * @return the serialized size in bytes of the DL Data Drain Info field
+         */
+        uint16_t GetSerializedSize() const;
+
+        /**
+         * Print the DL Data Drain Info field
+         *
+         * @param os the output stream
+         */
+        void Print(std::ostream& os) const;
+    };
+
+    uint8_t m_dialogToken{0};    //!< Dialog Token
+    Type m_type{DL_TERMINATION}; //!< Type
+
+    std::optional<DlDataDrainInfo>
+        m_dlDataDrainInfo; //!< DL Data Drain Info field (included only if Type is DL Termination)
+    std::optional<MultiLinkElement> m_mle; //!< Multi-Link Element (Basic)
+};
+
+/**
+ * @ingroup wifi
  * Implement the FILS (Fast Initial Link Setup) action frame.
  * See sec. 9.6.7.36 of IEEE 802.11-2020 and IEEE 802.11ax-2021.
  */
