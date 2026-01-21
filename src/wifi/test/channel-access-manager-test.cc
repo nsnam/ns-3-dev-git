@@ -28,6 +28,7 @@
 #include "ns3/string.h"
 #include "ns3/test.h"
 #include "ns3/wifi-net-device.h"
+#include "ns3/wifi-ns3-constants.h"
 #include "ns3/wifi-phy-listener.h"
 #include "ns3/wifi-spectrum-phy-interface.h"
 
@@ -2146,18 +2147,22 @@ LargestIdlePrimaryChannelTest::DoRun()
  *
  * The ProactiveBackoff test checks the generation of backoff values when the attribute is set
  * to true. A noise is generated to trigger the generation of a new backoff value, provided
- * that the backoff counter is zero.
+ * that the channel access status is not requested with no backoff. It is also checked that a
+ * backoff value is not generated for the beacon Txop while the latter has requested channel
+ * access (with backoff counter 0, clearly), which would reset the channel access request and
+ * prevent the beacon Txop from transmitting the beacon frame.
  *
  *
- * Backoff       Backoff                Backoff                     Backoff
- * value #0      value #1               value #2                    value #3
- *  |             |           ┌─────┐    |                           |
- *  |             |    ┌───┐  │Assoc│    |                           |
- *  |             |    │ACK│  │Resp │    |SIFS| noise | AIFS+backoff | noise |
- * ─────────────┬─────┬┴───┴──┴─────┴┬───┬──────────────────────────────────────────────────
- *              │Assoc│              │ACK│
- *              │ Req │              └───┘
- *              └─────┘
+ * Backoff  Backoff                 Backoff                Backoff                     Backoff
+ * value #0 value #1                value #2               value #3                    value #3
+ * (init)   (busy, channel       (busy, channel           (TXOP end)                  (channel not
+ * |         not requested)       not requested)  ┌─────┐    |                         requested)
+ * |        |                         |    ┌───┐  │Assoc│    |                           |
+ * |        |noise|SIFS|noise|        |    │ACK│  │Resp │    |SIFS| noise | AIFS+backoff | noise |
+ * ──────────▲──────────────────▲───┬─────┬┴───┴──┴─────┴┬───┬─────────────────────────────────────
+ *           |                  |   │Assoc│              │ACK│
+ *        beacon             beacon │ Req │              └───┘
+ *      generation             TX   └─────┘
  */
 class BackoffGenerationTest : public TestCase
 {
@@ -2225,6 +2230,9 @@ class BackoffGenerationTest : public TestCase
     std::size_t m_nAcks{0};               ///< number of transmitted Ack frames
     const Time m_interferenceDuration{MicroSeconds(10)}; ///< interference duration
     Ptr<PacketSocketClient> m_client; ///< client to be installed on the AP after association
+    static constexpr double BEACON_JITTER{0.1};             ///< jitter for the initial beacon frame
+    const Time m_beaconInterval{DEFAULT_BEACON_INTERVAL()}; ///< beacon interval
+    Time m_firstBeaconTxTime; ///< record the time the first beacon is transmitted
 };
 
 BackoffGenerationTest::BackoffGenerationTest(TestType type)
@@ -2234,7 +2242,7 @@ BackoffGenerationTest::BackoffGenerationTest(TestType type)
 {
     if (m_proactiveBackoff)
     {
-        m_nExpectedGenBackoff = 4;
+        m_nExpectedGenBackoff = 5;
     }
 }
 
@@ -2272,7 +2280,9 @@ BackoffGenerationTest::DoSetup()
                 "Ssid",
                 SsidValue(Ssid("ns-3-ssid")),
                 "BeaconGeneration",
-                BooleanValue(true));
+                BooleanValue(true),
+                "BeaconInterval",
+                TimeValue(m_beaconInterval));
 
     auto apDevice = DynamicCast<WifiNetDevice>(wifi.Install(phyHelper, mac, apNode).Get(0));
 
@@ -2286,6 +2296,11 @@ BackoffGenerationTest::DoSetup()
 
     m_apMac = DynamicCast<ApWifiMac>(apDevice->GetMac());
     m_staMac = DynamicCast<StaWifiMac>(staDevice->GetMac());
+
+    // set the jitter for the initial Beacon frame
+    auto beaconJitter = CreateObject<DeterministicRandomVariable>();
+    beaconJitter->SetValueArray({BEACON_JITTER});
+    m_apMac->SetAttribute("BeaconJitter", PointerValue(beaconJitter));
 
     // Trace PSDUs passed to the PHY
     apDevice->GetPhy(SINGLE_LINK_OP_ID)
@@ -2370,26 +2385,26 @@ BackoffGenerationTest::Transmit(WifiConstPsduMap psduMap, WifiTxVector txVector,
 
     for (const auto& [aid, psdu] : psduMap)
     {
+        const auto& hdr = psdu->GetHeader(0);
         std::stringstream ss;
-        ss << std::setprecision(10) << psdu->GetHeader(0).GetTypeString();
-        if (psdu->GetHeader(0).IsAction())
+        ss << std::setprecision(10) << hdr.GetTypeString();
+        if (hdr.IsAction())
         {
             ss << " ";
             WifiActionHeader actionHdr;
             psdu->GetPayload(0)->PeekHeader(actionHdr);
             actionHdr.Print(ss);
         }
-        ss << " #MPDUs " << psdu->GetNMpdus() << " duration/ID " << psdu->GetHeader(0).GetDuration()
+        ss << " #MPDUs " << psdu->GetNMpdus() << " duration/ID " << hdr.GetDuration()
            << " RA = " << psdu->GetAddr1() << " TA = " << psdu->GetAddr2()
-           << " ADDR3 = " << psdu->GetHeader(0).GetAddr3()
-           << " ToDS = " << psdu->GetHeader(0).IsToDs()
-           << " FromDS = " << psdu->GetHeader(0).IsFromDs();
-        if (psdu->GetHeader(0).IsAssocReq())
+           << " ADDR3 = " << hdr.GetAddr3() << " ToDS = " << hdr.IsToDs()
+           << " FromDS = " << hdr.IsFromDs();
+        if (hdr.IsAssocReq())
         {
             m_assocReqStartTxTime = Simulator::Now();
             m_assocReqPpduHdrDuration = WifiPhy::CalculatePhyPreambleAndHeaderDuration(txVector);
         }
-        else if (psdu->GetHeader(0).IsAck())
+        else if (hdr.IsAck())
         {
             m_nAcks++;
             if (m_nAcks == 2)
@@ -2411,18 +2426,29 @@ BackoffGenerationTest::Transmit(WifiConstPsduMap psduMap, WifiTxVector txVector,
                 });
             }
         }
-        else if (psdu->GetHeader(0).IsQosData())
+        else if (hdr.IsQosData())
         {
             ss << " seqNo = {";
             for (auto& mpdu : *PeekPointer(psdu))
             {
                 ss << mpdu->GetHeader().GetSequenceNumber() << ",";
             }
-            ss << "} TID = " << +psdu->GetHeader(0).GetQosTid();
+            ss << "} TID = " << +hdr.GetQosTid();
 
             // after sending the QoS data frame, we expect one more backoff value to be generated
             // (at the end of the TXOP)
             m_nExpectedGenBackoff = m_nGenBackoff + 1;
+        }
+        else if (hdr.IsBeacon() && m_firstBeaconTxTime.IsZero())
+        {
+            m_firstBeaconTxTime = Simulator::Now();
+            if (m_proactiveBackoff)
+            {
+                NS_TEST_EXPECT_MSG_LT_OR_EQ(
+                    m_firstBeaconTxTime,
+                    m_beaconInterval,
+                    "Expected a beacon to be transmitted in the first beacon interval");
+            }
         }
         NS_LOG_INFO(ss.str());
     }
@@ -2438,13 +2464,36 @@ BackoffGenerationTest::BackoffGenerated(AcIndex ac, uint32_t backoff, uint8_t li
     // number of backoff values to generate when the GenerateBackoffIfTxopWithoutTx attribute is
     // set to true (can be any value >= 3)
     const std::size_t nValues = 5;
+    const auto now = Simulator::Now();
 
     switch (m_nGenBackoff)
     {
     case 0:
-        NS_TEST_EXPECT_MSG_EQ(Simulator::Now().IsZero(),
+        NS_TEST_EXPECT_MSG_EQ(now.IsZero(),
                               true,
                               "First backoff value should be generated at initialization time");
+        if (m_proactiveBackoff)
+        {
+            // schedule the generation of noise just before the time when first beacon is prepared;
+            // this is expected to trigger the generation of a backoff value because AC VO has not
+            // yet requested the channel and the backoff counter is zero
+            Simulator::Schedule(BEACON_JITTER * m_beaconInterval - TimeStep(1),
+                                &BackoffGenerationTest::GenerateInterference,
+                                this);
+            // a SIFS after the end of the previous noise, schedule the generation of other noise;
+            // this is not expected to trigger the generation of another backoff value from AC VO
+            // because the previous backoff has not yet counted down to zero.
+            // This second noise period is needed because it certainly starts when the beacon Txop
+            // has requested channel access, the backoff counter is 0 but the beacon frame has not
+            // yet been transmitted; in such a situation, a new backoff value must not be generated,
+            // because it would reset the beacon Txop status to not requested (with backoff) and
+            // channel access would not be granted to transmit the beacon frame. We check that a
+            // beacon frame is instead transmitted during the first beacon interval
+            Simulator::Schedule(BEACON_JITTER * m_beaconInterval + m_interferenceDuration +
+                                    m_apMac->GetWifiPhy()->GetSifs(),
+                                &BackoffGenerationTest::GenerateInterference,
+                                this);
+        }
         m_nGenBackoff++;
         return;
     case 1:
@@ -2456,64 +2505,66 @@ BackoffGenerationTest::BackoffGenerated(AcIndex ac, uint32_t backoff, uint8_t li
         }
         if (m_proactiveBackoff)
         {
-            NS_TEST_ASSERT_MSG_GT(
-                Simulator::Now(),
-                m_assocReqStartTxTime,
-                "Second backoff value should be generated after AssocReq TX start time");
-            NS_TEST_EXPECT_MSG_LT(Simulator::Now(),
-                                  m_assocReqStartTxTime + m_assocReqPpduHdrDuration,
-                                  "Second backoff value should be generated right after AssocReq "
-                                  "PPDU payload starts");
+            NS_TEST_EXPECT_MSG_LT(now,
+                                  BEACON_JITTER * m_beaconInterval,
+                                  "Second backoff value should be generated before the scheduled "
+                                  "time for the first Beacon");
         }
         break;
     case 2:
         if (m_proactiveBackoff)
         {
+            NS_TEST_ASSERT_MSG_GT(
+                now,
+                m_assocReqStartTxTime,
+                "Third backoff value should be generated after AssocReq TX start time");
+            NS_TEST_EXPECT_MSG_LT(now,
+                                  m_assocReqStartTxTime + m_assocReqPpduHdrDuration,
+                                  "Third backoff value should be generated right after AssocReq "
+                                  "PPDU payload starts");
+        }
+        break;
+    case 3:
+        if (m_proactiveBackoff)
+        {
             NS_TEST_EXPECT_MSG_EQ(m_apMac->IsAssociated(m_staMac->GetAddress()).has_value(),
                                   true,
-                                  "Third backoff value should be generated after association");
+                                  "Fourth backoff value should be generated after association");
             // after a SIFS:
             Simulator::Schedule(m_apMac->GetWifiPhy(linkId)->GetSifs(), [=, this]() {
                 // generate interference (lasting 10 us)
                 GenerateInterference();
 
-                if (backoff == 0)
-                {
-                    // backoff value is 0, thus a new backoff value is generated due to the
-                    // interference
-                    NS_TEST_EXPECT_MSG_EQ(m_nGenBackoff,
-                                          4,
-                                          "Unexpected number of generated backoff values");
-                }
-                else
-                {
-                    // interference does not cause the generation of a new backoff value because
-                    // the backoff counter is non-zero.
-                    // At the end of the interference:
-                    Simulator::Schedule(m_interferenceDuration, [=, this]() {
-                        auto voEdcaf = m_apMac->GetQosTxop(AC_VO);
-                        // update backoff (backoff info is only updated when some event occurs)
-                        m_apMac->GetChannelAccessManager(linkId)->NeedBackoffUponAccess(voEdcaf,
-                                                                                        true,
-                                                                                        true);
-                        auto delay =
-                            m_apMac->GetChannelAccessManager(linkId)->GetBackoffEndFor(voEdcaf) -
-                            Simulator::Now() + NanoSeconds(1);
+                // interference does not cause the generation of a new backoff value because
+                // the channel access status for AC VO is requested.
+                NS_TEST_EXPECT_MSG_EQ(m_nGenBackoff,
+                                      4,
+                                      "Unexpected number of generated backoff values");
+                // At the end of the interference:
+                Simulator::Schedule(m_interferenceDuration, [=, this]() {
+                    auto voEdcaf = m_apMac->GetQosTxop(AC_VO);
+                    // update backoff (backoff info is only updated when some event occurs)
+                    m_apMac->GetChannelAccessManager(linkId)->NeedBackoffUponAccess(voEdcaf,
+                                                                                    true,
+                                                                                    true);
+                    auto delay =
+                        m_apMac->GetChannelAccessManager(linkId)->GetBackoffEndFor(voEdcaf) - now +
+                        NanoSeconds(1);
 
-                        // right after the backoff counts down to zero:
-                        Simulator::Schedule(delay, [=, this]() {
-                            // check that the number of generated backoff values is still 3
-                            NS_TEST_EXPECT_MSG_EQ(m_nGenBackoff,
-                                                  3,
-                                                  "Unexpected number of generated backoff values");
-                            GenerateInterference();
-                            // check that a new backoff value is generated due to the interference
-                            NS_TEST_EXPECT_MSG_EQ(m_nGenBackoff,
-                                                  4,
-                                                  "Unexpected number of generated backoff values");
-                        });
+                    // right after the backoff counts down to zero:
+                    Simulator::Schedule(delay, [=, this]() {
+                        // check that the number of generated backoff values is still 4
+                        NS_TEST_EXPECT_MSG_EQ(m_nGenBackoff,
+                                              4,
+                                              "Unexpected number of generated backoff values");
+                        GenerateInterference();
+                        // check that a new backoff value is generated due to the interference
+                        // (channel access is not requested and backoff has not been generated)
+                        NS_TEST_EXPECT_MSG_EQ(m_nGenBackoff,
+                                              5,
+                                              "Unexpected number of generated backoff values");
                     });
-                }
+                });
             });
         }
         break;
