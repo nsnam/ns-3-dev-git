@@ -21,6 +21,8 @@
 namespace ns3
 {
 
+// Octet counts match IEEE 802.11bn D2.2 Table 9-bb14. The figure on each constant is the draft
+// in which that subfield's bit layout was checked; D2.2 renumbers those figures.
 /// Size in bytes of Mode Specific Parameters field for DPS, IEEE 802.11bn D1.2 Figure 9-207u
 constexpr uint16_t WIFI_UHR_MODE_CHANGE_DPS_PARAMS_SIZE_B = 4;
 /// Size in bytes of Mode Specific Parameters field for NPCA, IEEE 802.11bn D1.0 Figure 9-aa58
@@ -238,7 +240,7 @@ class WIFI_EXPORT UhrModeChange : public WifiInformationElement
 
     /**
      * Mode Tuple subfield
-     * IEEE 802.11bn D1.0 Figure 9-aa57
+     * IEEE 802.11bn D2.2 Figure 9-aa63
      */
     struct ModeTuple
     {

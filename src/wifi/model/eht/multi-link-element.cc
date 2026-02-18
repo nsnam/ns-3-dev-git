@@ -334,6 +334,10 @@ MultiLinkElement::PerStaProfileSubelement::PerStaProfileSubelement(
         {
             return;
         }
+        else if constexpr (std::is_same_v<Ptr, UhrModeChange>)
+        {
+            m_staProfile = frame;
+        }
         else
         {
             using T = std::decay_t<decltype(*frame.get())>;
@@ -365,6 +369,10 @@ MultiLinkElement::PerStaProfileSubelement::operator=(const PerStaProfileSubeleme
         if constexpr (std::is_same_v<Ptr, std::monostate>)
         {
             return;
+        }
+        else if constexpr (std::is_same_v<Ptr, UhrModeChange>)
+        {
+            m_staProfile = frame;
         }
         else
         {
@@ -608,6 +616,31 @@ MultiLinkElement::PerStaProfileSubelement::GetProbeResponse() const
     return *std::get<std::unique_ptr<MgtProbeResponseHeader>>(m_staProfile);
 }
 
+void
+MultiLinkElement::PerStaProfileSubelement::SetUhrModeChange(const UhrModeChange& uhrModeChange)
+{
+    m_staProfile = uhrModeChange;
+}
+
+void
+MultiLinkElement::PerStaProfileSubelement::SetUhrModeChange(UhrModeChange&& uhrModeChange)
+{
+    m_staProfile = std::move(uhrModeChange);
+}
+
+bool
+MultiLinkElement::PerStaProfileSubelement::HasUhrModeChange() const
+{
+    return std::holds_alternative<UhrModeChange>(m_staProfile);
+}
+
+const UhrModeChange&
+MultiLinkElement::PerStaProfileSubelement::GetUhrModeChange() const
+{
+    NS_ABORT_IF(!HasUhrModeChange());
+    return std::get<UhrModeChange>(m_staProfile);
+}
+
 uint8_t
 MultiLinkElement::PerStaProfileSubelement::GetStaInfoLength() const
 {
@@ -624,8 +657,20 @@ MultiLinkElement::PerStaProfileSubelement::GetStaInfoLength() const
     }
     if (HasBssParamsChgCnt())
     {
+        NS_ASSERT(m_variant == BASIC_VARIANT);
         ret += 1;
     }
+    if (HasOffered80MHzDsoSubband())
+    {
+        NS_ASSERT(m_variant == RECONFIGURATION_VARIANT && !HasDsoConfirmation());
+        ret += 1;
+    }
+    if (HasDsoConfirmation())
+    {
+        NS_ASSERT(m_variant == RECONFIGURATION_VARIANT && !HasOffered80MHzDsoSubband());
+        ret += 1;
+    }
+
     // TODO add other subfields of the STA Info field
     return ret;
 }
@@ -650,6 +695,15 @@ MultiLinkElement::PerStaProfileSubelement::GetInformationFieldSize() const
             NS_ASSERT_MSG(std::holds_alternative<std::monostate>(m_containingFrame),
                           "Missing management frame for Per-STA Profile subelement");
             return static_cast<uint32_t>(0);
+        }
+        else if constexpr (std::is_same_v<T, UhrModeChange>)
+        {
+            NS_ASSERT_MSG(
+                GetReconfigOpType() == CommonInfoReconfigurationMle::ReconfigOpType::
+                                           UHR_OPERATING_MODE_AND_PARAMETERS_UPDATE,
+                "UHR Mode Change element not expected with Reconfiguration Operation Type equal to "
+                    << static_cast<uint16_t>(GetReconfigOpType()));
+            return static_cast<uint32_t>(frame.GetSerializedSize());
         }
         else
         {
@@ -685,8 +739,20 @@ MultiLinkElement::PerStaProfileSubelement::SerializeInformationField(Buffer::Ite
     }
     if (HasBssParamsChgCnt())
     {
+        NS_ASSERT(m_variant == BASIC_VARIANT);
         start.WriteU8(GetBssParamsChgCnt());
     }
+    if (HasOffered80MHzDsoSubband())
+    {
+        NS_ASSERT(m_variant == RECONFIGURATION_VARIANT && !HasDsoConfirmation());
+        start.WriteU8(GetOffered80MHzDsoSubband());
+    }
+    if (HasDsoConfirmation())
+    {
+        NS_ASSERT(m_variant == RECONFIGURATION_VARIANT && !HasOffered80MHzDsoSubband());
+        start.WriteU8(GetDsoConfirmation());
+    }
+
     // TODO add other subfields of the STA Info field
     auto staProfileSerialize = [&](auto&& frame) {
         using T = std::decay_t<decltype(frame)>;
@@ -695,6 +761,15 @@ MultiLinkElement::PerStaProfileSubelement::SerializeInformationField(Buffer::Ite
             NS_ASSERT_MSG(std::holds_alternative<std::monostate>(m_containingFrame),
                           "Missing management frame for Per-STA Profile subelement");
             return;
+        }
+        else if constexpr (std::is_same_v<T, UhrModeChange>)
+        {
+            NS_ASSERT_MSG(
+                GetReconfigOpType() == CommonInfoReconfigurationMle::ReconfigOpType::
+                                           UHR_OPERATING_MODE_AND_PARAMETERS_UPDATE,
+                "UHR Mode Change element not expected with Reconfiguration Operation Type equal to "
+                    << static_cast<uint16_t>(GetReconfigOpType()));
+            frame.Serialize(start);
         }
         else
         {
@@ -727,10 +802,13 @@ MultiLinkElement::PerStaProfileSubelement::DeserializeInformationField(Buffer::I
     {
         ReadFrom(i, m_staMacAddress);
     }
-    if (HasBssParamsChgCnt())
+    if (m_variant == BASIC_VARIANT && HasBssParamsChgCnt())
     {
         m_bssParamsChgCnt = i.ReadU8();
     }
+    // TODO Deserialization of Offered 80MHz DSO Subband and DSO Confirmation fields depends on
+    // the value of the Type field of the UHR Link Reconfiguration Notify frame in which this
+    // Reconfiguration Multi-Link Element is included
 
     // TODO add other subfields of the STA Info field
     uint16_t count = i.GetDistanceFrom(start);
@@ -753,7 +831,20 @@ MultiLinkElement::PerStaProfileSubelement::DeserializeInformationField(Buffer::I
             m_staProfile = std::make_unique<U>(std::move(assoc));
         }
     };
-    std::visit(staProfileDeserialize, m_containingFrame);
+
+    if (m_variant == RECONFIGURATION_VARIANT &&
+        GetReconfigOpType() ==
+            CommonInfoReconfigurationMle::ReconfigOpType::UHR_OPERATING_MODE_AND_PARAMETERS_UPDATE)
+    {
+        UhrModeChange uhrModeChange;
+        i = uhrModeChange.Deserialize(i);
+        m_staProfile = std::move(uhrModeChange);
+        count = i.GetDistanceFrom(start);
+    }
+    else
+    {
+        std::visit(staProfileDeserialize, m_containingFrame);
+    }
 
     return count;
 }
@@ -800,6 +891,10 @@ MultiLinkElement::PerStaProfileSubelement::Print(std::ostream& os) const
     os << "Per-STA Profile Subelement=[";
     os << "Variant: " << +static_cast<uint8_t>(m_variant);
     os << ", STA Control: " << +m_staControl;
+    if (m_variant == RECONFIGURATION_VARIANT)
+    {
+        os << ", Reconfiguration Operation Type: " << static_cast<uint16_t>(GetReconfigOpType());
+    }
     if (HasStaMacAddress())
     {
         os << ", STA MAC Address: " << m_staMacAddress;
@@ -807,6 +902,19 @@ MultiLinkElement::PerStaProfileSubelement::Print(std::ostream& os) const
     if (m_bssParamsChgCnt)
     {
         os << ", BSS Params Change Count: " << +m_bssParamsChgCnt.value();
+    }
+    if (HasOffered80MHzDsoSubband())
+    {
+        os << ", Offered 80MHz DSO Subband: " << +GetOffered80MHzDsoSubband();
+    }
+    if (HasDsoConfirmation())
+    {
+        os << ", DSO Confirmation: " << +GetDsoConfirmation();
+    }
+    if (HasUhrModeChange())
+    {
+        os << ", ";
+        GetUhrModeChange().Print(os);
     }
     os << "]";
 }
@@ -946,7 +1054,13 @@ MultiLinkElement::DeserializeInformationField(Buffer::Iterator start, uint16_t l
 void
 MultiLinkElement::Print(std::ostream& os) const
 {
-    os << "Multi-Link Element=[Per-STA Profile Subelements: {";
+    os << "Multi-Link Element=[";
+    if (GetVariant() == RECONFIGURATION_VARIANT)
+    {
+        GetCommonInfoReconfiguration().Print(os);
+        os << ", ";
+    }
+    os << "Per-STA Profile Subelements: {";
     for (const auto& subelement : m_perStaProfileSubelements)
     {
         subelement.Print(os);

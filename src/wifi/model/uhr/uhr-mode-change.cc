@@ -12,10 +12,10 @@
 
 namespace
 {
-/// Size in bytes of common part for Mode Tuple, IEEE 802.11bn D1.0 Figure 9-aa57
+/// Size in bytes of common part for Mode Tuple, IEEE 802.11bn D2.2 Figure 9-aa63
 constexpr uint16_t WIFI_UHR_MODE_TUPLE_COMMON_SIZE_B = 1;
-/// Size in bytes of common part for Mode Tuple when specific parameters are present, IEEE 802.11bn
-/// D1.0 Figure 9-aa57
+/// Size in bytes of common part for Mode Tuple when specific parameters are present, IEEE
+/// 802.11bn D2.2 Figure 9-aa63
 constexpr uint16_t WIFI_UHR_MODE_TUPLE_WITH_PARAMS_SIZE_B = 2;
 } // namespace
 
@@ -188,9 +188,9 @@ UhrModeChange::ModeTuple::Deserialize(Buffer::Iterator start)
                                (modeId == UhrMode::DSO) || (modeId == UhrMode::EMLSR);
     if (!hasModeParams || modeEnable == 0)
     {
-        // IEEE 802.11be D1.0 9.4.2.aa7 UHR Mode Change element: The Mode Length, Mode Specific
-        // Control, and Mode Specific Parameters fields are not included if the Mode Enable field is
-        // set to 0 or the value in the Mode ID field corresponds to a mode without parameters
+        // IEEE 802.11bn D2.2 9.4.2.366.1: The Mode Length, Mode Specific Control, and Mode
+        // Specific Parameters fields are not included if the Mode Enable field is set to 0 or the
+        // Mode ID corresponds to a mode without parameters
         modeLength = std::nullopt;
         modeParams = std::nullopt;
         return start.GetDistanceFrom(i);

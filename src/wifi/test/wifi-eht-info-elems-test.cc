@@ -14,6 +14,7 @@
 #include "ns3/reduced-neighbor-report.h"
 #include "ns3/simulator.h"
 #include "ns3/tid-to-link-mapping-element.h"
+#include "ns3/uhr-mode.h"
 #include "ns3/wifi-phy-operating-channel.h"
 #include "ns3/wifi-utils.h"
 
@@ -678,6 +679,105 @@ ReconfigMultiLinkElementTest::DoRun()
     NS_TEST_EXPECT_MSG_EQ(deserMle.GetTargetApMldMacAddress().has_value(),
                           true,
                           "Target AP MLD MAC Address should be present in Common Info when set");
+
+    const Mac48Address staMacAddr("ba:98:76:54:32:10");
+
+    MultiLinkElement::PerStaProfileSubelement perStaProfile1(
+        MultiLinkElement::RECONFIGURATION_VARIANT);
+    perStaProfile1.SetLinkId(1);
+    perStaProfile1.SetStaMacAddress(staMacAddr);
+    perStaProfile1.SetReconfigOpType(CommonInfoReconfigurationMle::ReconfigOpType::ADD_LINK);
+
+    MultiLinkElement::PerStaProfileSubelement perStaProfile2(
+        MultiLinkElement::RECONFIGURATION_VARIANT);
+    perStaProfile2.SetLinkId(2);
+    perStaProfile2.SetReconfigOpType(
+        CommonInfoReconfigurationMle::ReconfigOpType::UHR_OPERATING_MODE_AND_PARAMETERS_UPDATE);
+    UhrModeChange uhrModeChange;
+    uhrModeChange.m_modeTuples = {
+        UhrModeChange::ModeTuple{
+            .modeId = UhrMode::NPCA,
+            .modeEnable = 1,
+            .modeLength = 2,
+            .modeParams =
+                UhrModeChange::NpcaParams{
+                    .switchingDelay = 20,
+                    .switchBackDelay = 30,
+                },
+        },
+        UhrModeChange::ModeTuple{
+            .modeId = UhrMode::EMLSR,
+            .modeEnable = 1,
+            .modeUpdate = 1,
+            .modeLength = 4,
+            .modeParams =
+                UhrModeChange::EmlsrParams{
+                    .linkBm = 0x0037,
+                    .paddingDelay = 5,
+                    .transitionDelay = 15,
+                    .inDevCoexAct = 1,
+                },
+        },
+    };
+    perStaProfile2.SetUhrModeChange(uhrModeChange);
+
+    deserMle =
+        TestHeaderSerialization(GetMultiLinkElement(commonInfo, {perStaProfile1, perStaProfile2}));
+    NS_TEST_ASSERT_MSG_EQ(deserMle.GetNPerStaProfileSubelements(),
+                          2,
+                          "Unexpected number of Per-STA Profile subelements");
+
+    const auto& deserProfile1 = deserMle.GetPerStaProfile(0);
+    NS_TEST_ASSERT_MSG_EQ(deserProfile1.HasStaMacAddress(),
+                          true,
+                          "Expected Per-STA Profile 1 to include a STA MAC Address field");
+    NS_TEST_EXPECT_MSG_EQ(deserProfile1.GetStaMacAddress(),
+                          staMacAddr,
+                          "Unexpected STA MAC Address in Per-STA Profile 1");
+    NS_TEST_EXPECT_MSG_EQ(
+        static_cast<uint16_t>(deserProfile1.GetReconfigOpType()),
+        static_cast<uint16_t>(CommonInfoReconfigurationMle::ReconfigOpType::ADD_LINK),
+        "Unexpected Reconfiguration Operation Type in Per-STA Profile 1");
+    NS_TEST_EXPECT_MSG_EQ(deserProfile1.HasUhrModeChange(),
+                          false,
+                          "Expected Per-STA Profile 1 not to include a UHR Mode Change element");
+
+    const auto& deserProfile2 = deserMle.GetPerStaProfile(1);
+    NS_TEST_EXPECT_MSG_EQ(deserProfile2.HasStaMacAddress(),
+                          false,
+                          "Expected Per-STA Profile 2 not to include a STA MAC Address field");
+    NS_TEST_EXPECT_MSG_EQ(
+        static_cast<uint16_t>(deserProfile2.GetReconfigOpType()),
+        static_cast<uint16_t>(
+            CommonInfoReconfigurationMle::ReconfigOpType::UHR_OPERATING_MODE_AND_PARAMETERS_UPDATE),
+        "Unexpected Reconfiguration Operation Type in Per-STA Profile 2");
+    NS_TEST_ASSERT_MSG_EQ(deserProfile2.HasUhrModeChange(),
+                          true,
+                          "Expected Per-STA Profile 2 to include a UHR Mode Change element");
+    auto deserUhrModeChange = deserProfile2.GetUhrModeChange();
+
+    NS_TEST_ASSERT_MSG_EQ(
+        deserUhrModeChange.m_modeTuples.size(),
+        2,
+        "Unexpected number of Mode Tuple fields in deserialized UHR Mode Change element");
+    const auto& modeTuple1 = deserUhrModeChange.m_modeTuples.at(0);
+    NS_TEST_ASSERT_MSG_EQ(
+        modeTuple1.modeParams.has_value(),
+        true,
+        "Expected the first Mode Tuple field to include Mode Specific Parameters");
+    NS_TEST_EXPECT_MSG_EQ(
+        std::holds_alternative<UhrModeChange::NpcaParams>(*modeTuple1.modeParams),
+        true,
+        "Unexpected variant for the Mode Specific Parameters in the first Mode Tuple field");
+    const auto& modeTuple2 = deserUhrModeChange.m_modeTuples.at(1);
+    NS_TEST_ASSERT_MSG_EQ(
+        modeTuple2.modeParams.has_value(),
+        true,
+        "Expected the second Mode Tuple field to include Mode Specific Parameters");
+    NS_TEST_EXPECT_MSG_EQ(
+        std::holds_alternative<UhrModeChange::EmlsrParams>(*modeTuple2.modeParams),
+        true,
+        "Unexpected variant for the Mode Specific Parameters in the second Mode Tuple field");
 }
 
 /**

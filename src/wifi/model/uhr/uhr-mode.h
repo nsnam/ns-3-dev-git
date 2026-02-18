@@ -19,7 +19,7 @@ namespace UhrMode
 
 /**
  * Values for the Mode ID field
- * IEEE 802.11bn D1.0 Table 9-417g
+ * IEEE 802.11bn D2.2 Table 9-bb14
  */
 enum ModeId : uint8_t
 {

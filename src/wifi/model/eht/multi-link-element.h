@@ -14,6 +14,7 @@
 #include "common-info-reconfiguration-mle.h"
 
 #include "ns3/nstime.h"
+#include "ns3/uhr-mode-change.h"
 #include "ns3/wifi-export.h"
 #include "ns3/wifi-information-element.h"
 #include "ns3/wifi-mac-header.h"
@@ -531,6 +532,30 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
         MgtProbeResponseHeader& GetProbeResponse() const;
 
         /**
+         * Include the given UHR Mode Change element in the STA Profile field
+         * of this Per-STA Profile subelement
+         *
+         * @param uhrModeChange the given UHR Mode Change element
+         */
+        void SetUhrModeChange(const UhrModeChange& uhrModeChange);
+        /** @copydoc SetUhrModeChange */
+        void SetUhrModeChange(UhrModeChange&& uhrModeChange);
+        /**
+         * Return true if a UHR Mode Change element is included in the
+         * STA Profile field of this Per-STA Profile subelement
+         *
+         * @return true if a UHR Mode Change element is included
+         */
+        bool HasUhrModeChange() const;
+        /**
+         * Get the UHR Mode Change element included in the STA Profile
+         * field of this Per-STA Profile subelement
+         *
+         * @return the UHR Mode Change element
+         */
+        const UhrModeChange& GetUhrModeChange() const;
+
+        /**
          * Get the size in bytes of the serialized STA Info Length subfield of
          * the STA Info field
          *
@@ -563,13 +588,17 @@ class WIFI_EXPORT MultiLinkElement : public WifiInformationElement
         std::optional<uint8_t>
             m_offered80MHzDsoSubband; //!< Offered 80MHz DSO Subband field (Reconfiguration MLE)
         std::optional<uint8_t> m_dsoConfirmation; //!< DSO confirmation field (Reconfiguration MLE)
+        /// STA Profile field, containing the frame body of a frame of the same type as the frame
+        /// containing the Multi-Link Element, in case of Basic Multi-Link Element, or a UHR Mode
+        /// Change element in case of Reconfiguration Multi-Link Element with Reconfiguration
+        /// Operation Type equal to UHR_OPERATING_MODE_AND_PARAMETERS_UPDATE
         std::variant<std::monostate,
                      std::unique_ptr<MgtAssocRequestHeader>,
                      std::unique_ptr<MgtReassocRequestHeader>,
                      std::unique_ptr<MgtAssocResponseHeader>,
-                     std::unique_ptr<MgtProbeResponseHeader>>
-            m_staProfile; /**< STA Profile field, containing the frame body of a frame of the
-                               same type as the frame containing the Multi-Link Element */
+                     std::unique_ptr<MgtProbeResponseHeader>,
+                     UhrModeChange>
+            m_staProfile;
     };
 
     /**

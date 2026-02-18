@@ -11,6 +11,8 @@
 #include "ns3/abort.h"
 #include "ns3/address-utils.h"
 
+#include <ostream>
+
 namespace ns3
 {
 
@@ -78,6 +80,27 @@ CommonInfoReconfigurationMle::Deserialize(Buffer::Iterator start, uint16_t prese
                                               "from actual number of bytes read ("
                                            << +count << ")");
     return count;
+}
+
+void
+CommonInfoReconfigurationMle::Print(std::ostream& os) const
+{
+    os << "Common Info=[";
+    bool first{true};
+    if (m_mldMacAddress.has_value())
+    {
+        os << "MLD MAC Address: " << *m_mldMacAddress;
+        first = false;
+    }
+    if (m_targetApMldMacAddress.has_value())
+    {
+        if (!first)
+        {
+            os << ", ";
+        }
+        os << "Target AP MLD MAC Address: " << *m_targetApMldMacAddress;
+    }
+    os << "]";
 }
 
 } // namespace ns3

@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <ostream>
 
 namespace ns3
 {
@@ -74,6 +75,13 @@ struct WIFI_EXPORT CommonInfoReconfigurationMle
      * @return the number of bytes read
      */
     uint8_t Deserialize(Buffer::Iterator start, uint16_t presence);
+
+    /**
+     * Print the Common Info field.
+     *
+     * @param os the output stream
+     */
+    void Print(std::ostream& os) const;
 };
 
 } // namespace ns3
