@@ -2884,9 +2884,11 @@ WifiMac::GetEhtCapabilities(uint8_t linkId) const
 UhrCapabilities
 WifiMac::GetUhrCapabilities(linkId_t linkId) const
 {
-    NS_ASSERT(GetUhrSupported());
+    auto uhrConfig = GetUhrConfiguration();
+    NS_ASSERT(uhrConfig);
     UhrCapabilities capabilities;
-    // TODO: fill in fields
+    capabilities.m_macCapabilities.SetOmpUpdateTimeout(uhrConfig->GetOmpUpdateTimeout());
+    // TODO: fill in other fields
     return capabilities;
 }
 

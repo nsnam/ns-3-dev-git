@@ -9,6 +9,7 @@
 #ifndef UHR_CONFIGURATION_H
 #define UHR_CONFIGURATION_H
 
+#include "ns3/nstime.h"
 #include "ns3/object.h"
 #include "ns3/wifi-export.h"
 
@@ -34,6 +35,24 @@ class WIFI_EXPORT UhrConfiguration : public Object
      * @return the object TypeId
      */
     static TypeId GetTypeId();
+
+    /**
+     * Set the OMP Update Timeout.
+     *
+     * IEEE 802.11bn encodes this field as 0 or 2^(6+n) microseconds for n = 1..11
+     * (128 us through 128 TUs). Any other value is rejected here.
+     *
+     * @param timeout the OMP Update Timeout
+     */
+    void SetOmpUpdateTimeout(const Time& timeout);
+
+    /**
+     * @return the OMP Update Timeout
+     */
+    const Time& GetOmpUpdateTimeout() const;
+
+  private:
+    Time m_ompUpdateTimeout; //!< OMP update timeout
 };
 
 } // namespace ns3
