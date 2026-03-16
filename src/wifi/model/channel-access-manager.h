@@ -363,6 +363,27 @@ class WIFI_EXPORT ChannelAccessManager : public Object
     void NotifyCtsTimeoutResetNow();
 
     /**
+     * Return the Short Interframe Space (SIFS) for this PHY.
+     *
+     * @return the SIFS duration
+     */
+    virtual Time GetSifs() const;
+
+    /**
+     * Return the slot duration for this PHY.
+     *
+     * @return the slot duration
+     */
+    virtual Time GetSlot() const;
+
+    /**
+     * Return the EIFS duration minus a DIFS.
+     *
+     * @return the EIFS duration minus a DIFS
+     */
+    virtual Time GetEifsNoDifs() const;
+
+    /**
      * Check if the device is busy sending or receiving,
      * or NAV or CCA busy.
      *
@@ -497,27 +518,6 @@ class WIFI_EXPORT ChannelAccessManager : public Object
      * Grant access to Txop using DCF/EDCF contention rules
      */
     void DoGrantDcfAccess();
-
-    /**
-     * Return the Short Interframe Space (SIFS) for this PHY.
-     *
-     * @return the SIFS duration
-     */
-    virtual Time GetSifs() const;
-
-    /**
-     * Return the slot duration for this PHY.
-     *
-     * @return the slot duration
-     */
-    virtual Time GetSlot() const;
-
-    /**
-     * Return the EIFS duration minus a DIFS.
-     *
-     * @return the EIFS duration minus a DIFS
-     */
-    virtual Time GetEifsNoDifs() const;
 
     /**
      * typedef for a vector of Txops
