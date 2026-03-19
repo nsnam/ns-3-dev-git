@@ -362,6 +362,11 @@ WifiAckAfterTbPpdu::Print(std::ostream& os) const
 std::ostream&
 operator<<(std::ostream& os, const WifiAcknowledgment* acknowledgment)
 {
+    if (!acknowledgment)
+    {
+        return os << "nullptr";
+    }
+
     acknowledgment->Print(os);
     if (acknowledgment->acknowledgmentTime)
     {

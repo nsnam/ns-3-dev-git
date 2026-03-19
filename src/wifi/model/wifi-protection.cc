@@ -114,6 +114,11 @@ WifiMuRtsCtsProtection::Print(std::ostream& os) const
 std::ostream&
 operator<<(std::ostream& os, const WifiProtection* protection)
 {
+    if (!protection)
+    {
+        return os << "nullptr";
+    }
+
     protection->Print(os);
     if (protection->protectionTime)
     {
