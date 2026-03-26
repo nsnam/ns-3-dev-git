@@ -184,29 +184,34 @@ TxCallback(Ptr<ListErrorModel> rxErrorModel,
 }
 
 /**
- * Callback when a frame is successfully received.
+ * Callback when a frame is received.
  *
  * @param context the context
- * @param p the packet
- * @param snr the SNR (in linear scale)
- * @param mode the mode used to transmit the packet
- * @param preamble the preamble
+ * @param ppdu the received PPDU
+ * @param rxSignalInfo the info on the received signal (\see RxSignalInfo)
+ * @param txVector TXVECTOR of the PSDU
+ * @param statusPerMpdu reception status per MPDU
  */
 void
 RxCallback(std::string context,
-           Ptr<const Packet> p,
-           double snr,
-           WifiMode mode,
-           WifiPreamble preamble)
+           Ptr<const WifiPpdu> ppdu,
+           RxSignalInfo rxSignalInfo,
+           const WifiTxVector& txVector,
+           const std::vector<bool>& statusPerMpdu)
 {
-    Ptr<Packet> packet = p->Copy();
-    WifiMacHeader hdr;
-    packet->RemoveHeader(hdr);
-    if (hdr.GetAddr1().IsGroup() && !hdr.GetAddr1().IsBroadcast() && hdr.IsQosData())
+    if (std::any_of(statusPerMpdu.cbegin(), statusPerMpdu.cend(), [](const auto status) {
+            return status;
+        }))
     {
-        std::stringstream ss;
-        hdr.Print(ss);
-        NS_LOG_INFO("STA" << ContextToNodeId(context) << " rx multicast: " << ss.str());
+        // At least one MPDU has been successfully received
+        auto psdu = ppdu->GetPsdu();
+        if (const auto addr1 = psdu->GetAddr1();
+            addr1.IsGroup() && !addr1.IsBroadcast() && psdu->GetHeader(0).IsQosData())
+        {
+            std::stringstream ss;
+            psdu->GetHeader(0).Print(ss);
+            NS_LOG_INFO("STA" << ContextToNodeId(context) << " rx multicast: " << ss.str());
+        }
     }
 }
 
@@ -378,8 +383,9 @@ main(int argc, char* argv[])
         auto wifiMac = DynamicCast<WifiNetDevice>(staDevices.Get(i))->GetMac();
         wifiMac->GetWifiPhy(0)->SetPostReceptionErrorModel(rxErrorModel);
     }
-    Config::Connect("/NodeList/*/DeviceList/*/$ns3::WifiNetDevice/Phy/$ns3::WifiPhy/State/RxOk",
-                    MakeCallback(RxCallback));
+    Config::Connect(
+        "/NodeList/*/DeviceList/*/$ns3::WifiNetDevice/Phy/$ns3::WifiPhy/State/RxOutcome",
+        MakeCallback(RxCallback));
 
     // mobility
     MobilityHelper mobility;
