@@ -38,7 +38,6 @@ set(source_files
     model/addba-extension.cc
     model/adhoc-wifi-mac.cc
     model/ampdu-subframe-header.cc
-    model/ampdu-tag.cc
     model/amsdu-subframe-header.cc
     model/ap-wifi-mac.cc
     model/backoff-monitor.cc
@@ -230,7 +229,6 @@ set(header_files
     model/addba-extension.h
     model/adhoc-wifi-mac.h
     model/ampdu-subframe-header.h
-    model/ampdu-tag.h
     model/amsdu-subframe-header.h
     model/ap-wifi-mac.h
     model/backoff-monitor.h

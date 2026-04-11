@@ -49,6 +49,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) `WifiPhy::NotifyMonitorSniffRx` and `WifiPhy::NotifyMonitorSniffTx` take a `WifiPhy::SniffInfo` instead of separate channel frequency, TXVECTOR, signal and noise, and STA-ID arguments.
 * (spectrum) Custom `MatrixBasedChannelModel` implementations used with `ThreeGppSpectrumPropagationLossModel` must now set the new member `MatrixBasedChannelModel::ChannelParams::m_frequency` to the carrier frequency, in Hz, of the channels they generate. `ThreeGppSpectrumPropagationLossModel` uses it to compute the Doppler shift and the phases of the cluster delays. If it is not set, the simulation aborts when asserts are enabled; otherwise, the channel silently has no Doppler shift and wrong cluster phases.
 * (sixlowpan) `SixLowPanGhcEngine::MAX_BACKREF_LEN` was removed: the GHC compressor no longer limits the length of a backreference.
+* (wifi) Remove the AmpduTag class, which has not been used for ages
 
 ### Changes to build system
 

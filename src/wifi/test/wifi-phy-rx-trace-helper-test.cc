@@ -3,7 +3,6 @@
  *
  * SPDX-License-Identifier: GPL-2.0-only
  */
-#include "ns3/ampdu-tag.h"
 #include "ns3/ap-wifi-mac.h"
 #include "ns3/boolean.h"
 #include "ns3/config.h"
