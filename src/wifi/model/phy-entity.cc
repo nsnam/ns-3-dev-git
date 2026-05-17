@@ -1360,16 +1360,37 @@ PhyEntity::GetDelayUntilCcaEnd(dBm_u threshold, const WifiSpectrumBandInfo& band
     return m_wifiPhy->m_interference->GetEnergyDuration(DbmToW(threshold), band);
 }
 
+Ptr<const WifiPpdu>
+PhyEntity::GetPpduForCcaCheck(Ptr<const WifiPpdu> ppdu) const
+{
+    if (ppdu)
+    {
+        return ppdu;
+    }
+
+    // if a PPDU is being received, return such a PPDU, so that the CCA sensitivity threshold
+    // (rather than the CCA-ED threshold) is used
+    if (m_wifiPhy->IsStateCcaBusy())
+    {
+        if (const auto currentEvent = GetCurrentEvent())
+        {
+            return currentEvent->GetPpdu();
+        }
+    }
+
+    return nullptr;
+}
+
 void
 PhyEntity::SwitchMaybeToCcaBusy(const Ptr<const WifiPpdu> ppdu)
 {
-    if (const auto ccaIndication = GetCcaIndication(ppdu))
+    const auto ccaPpdu = GetPpduForCcaCheck(ppdu);
+
+    if (const auto ccaIndication = GetCcaIndication(ccaPpdu))
     {
-        NS_LOG_DEBUG("CCA indication for " << ccaIndication.value().second << " during "
-                                           << ccaIndication.value().first.As(Time::US));
-        m_state->SwitchMaybeToCcaBusy(ccaIndication.value().first,
-                                      ccaIndication.value().second,
-                                      {});
+        NS_LOG_DEBUG("CCA indication for " << ccaIndication->second << " during "
+                                           << ccaIndication->first.As(Time::US));
+        m_state->SwitchMaybeToCcaBusy(ccaIndication->first, ccaIndication->second, {});
         if (m_wifiPhy->IsStateCcaBusy())
         {
             NS_LOG_DEBUG("CCA busy for " << m_state->GetDelayUntilIdle().As(Time::US));

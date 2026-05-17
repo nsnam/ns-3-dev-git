@@ -409,6 +409,15 @@ class WIFI_EXPORT PhyEntity
     virtual void SwitchMaybeToCcaBusy(const Ptr<const WifiPpdu> ppdu = nullptr);
 
     /**
+     * Determine the PPDU to use when checking whether the PHY should switch to CCA busy.
+     *
+     * @param ppdu the incoming PPDU, or nullptr if the check is triggered by a generic CCA
+     *             recomputation
+     * @return the PPDU to use
+     */
+    Ptr<const WifiPpdu> GetPpduForCcaCheck(Ptr<const WifiPpdu> ppdu) const;
+
+    /**
      * Notify PHY state helper to switch to CCA busy state,
      *
      * @param ppdu the incoming PPDU or nullptr for any signal

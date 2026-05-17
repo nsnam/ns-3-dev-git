@@ -1122,14 +1122,15 @@ HePhy::SwitchMaybeToCcaBusy(const Ptr<const WifiPpdu> ppdu /* = nullptr */)
 {
     NS_LOG_FUNCTION(this);
 
-    const auto ccaIndication = GetCcaIndication(ppdu);
-    const auto per20MHzDurations = GetPer20MHzDurations(ppdu);
+    const auto ccaPpdu = GetPpduForCcaCheck(ppdu);
+    const auto ccaIndication = GetCcaIndication(ccaPpdu);
+    const auto per20MHzDurations = GetPer20MHzDurations(ccaPpdu);
 
     if (ccaIndication.has_value())
     {
-        NS_LOG_DEBUG("CCA indication for " << ccaIndication.value().second << " during "
-                                           << ccaIndication.value().first.As(Time::US));
-        NotifyCcaBusy(ccaIndication.value().first, ccaIndication.value().second, per20MHzDurations);
+        NS_LOG_DEBUG("CCA indication for " << ccaIndication->second << " during "
+                                           << ccaIndication->first.As(Time::US));
+        NotifyCcaBusy(ccaIndication->first, ccaIndication->second, per20MHzDurations);
         if (m_wifiPhy->IsStateCcaBusy())
         {
             NS_LOG_DEBUG("CCA busy for " << m_state->GetDelayUntilIdle().As(Time::US));
