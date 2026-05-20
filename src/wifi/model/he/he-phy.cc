@@ -1185,7 +1185,7 @@ HePhy::NotifyCcaBusy(Time duration,
                      WifiChannelListType channelType,
                      const std::vector<Time>& per20MHzDurations)
 {
-    NS_LOG_FUNCTION(this << duration << channelType);
+    NS_LOG_FUNCTION(this << duration << channelType << per20MHzDurations);
     m_state->SwitchMaybeToCcaBusy(duration, channelType, per20MHzDurations);
     m_lastPer20MHzDurations = per20MHzDurations;
 }

@@ -506,7 +506,7 @@ WifiPhyStateHelper::SwitchMaybeToCcaBusy(Time duration,
                                          WifiChannelListType channelType,
                                          const std::vector<Time>& per20MhzDurations)
 {
-    NS_LOG_FUNCTION(this << duration << channelType);
+    NS_LOG_FUNCTION(this << duration << channelType << per20MhzDurations);
     if (GetState() == WifiPhyState::RX)
     {
         return;
