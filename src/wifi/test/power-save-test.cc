@@ -495,6 +495,16 @@ NS_OBJECT_ENSURE_REGISTERED(PowerSaveTestRateManager);
    ────────────▼─────────────────────────┴──────┴▼─────────────────────────────────────────────────
 
    \endverbatim
+
+   If @p missBlockAck is true, the sequence changes at step (22). The AP MLD sends an
+   A-MPDU containing two QoS Data frames on link 0 and misses the BlockAck response.
+   The non-AP STA on link 0 enters power save mode before the AP MLD can send a BlockAckReq.
+   No other data is queued for the non-AP MLD.
+
+   The test verifies that the AP MLD sets the AID bit of the non-AP MLD in the TIM of the
+   next Beacon on link 1 even though neither outstanding MPDU can be selected for transmission
+   on link 0. It also verifies that the non-AP MLD sends a PS-Poll, the AP MLD responds with
+   a BlockAckReq and the non-AP MLD replies with a BlockAck.
  */
 class WifiPowerSaveModeTest : public TestCase
 {
@@ -502,8 +512,9 @@ class WifiPowerSaveModeTest : public TestCase
     /**
      * Constructor
      * @param standard the standard supported by the non-AP STA
+     * @param missBlockAck whether to lose the final downlink BlockAck before power save
      */
-    WifiPowerSaveModeTest(WifiStandard standard);
+    WifiPowerSaveModeTest(WifiStandard standard, bool missBlockAck = false);
 
     /**
      * Callback invoked when the PHY state helper reports a change in PHY state
@@ -595,8 +606,9 @@ class WifiPowerSaveModeTest : public TestCase
     void DoSetup() override;
     void DoRun() override;
 
-    WifiStandard m_standard;                        //!< the wifi standard for AP and STA
-    Ptr<ApWifiMac> m_apMac;                         ///< AP wifi MAC
+    WifiStandard m_standard; //!< the wifi standard for AP and STA
+    bool m_missBlockAck;     ///< whether to lose the BlockAck before entering power save
+    Ptr<ApWifiMac> m_apMac;  ///< AP wifi MAC
     std::vector<Ptr<StaWifiMac>> m_staMacs;         ///< STA wifi MACs
     std::list<Events> m_events;                     //!< list of events for a test run
     std::size_t m_processedEvents{0};               //!< number of processed events
@@ -609,9 +621,11 @@ class WifiPowerSaveModeTest : public TestCase
     Ptr<ListErrorModel> m_nonApMldErrorModel; ///< error model to install on the non-AP MLD
 };
 
-WifiPowerSaveModeTest::WifiPowerSaveModeTest(WifiStandard standard)
-    : TestCase("Test operations in powersave mode"),
+WifiPowerSaveModeTest::WifiPowerSaveModeTest(WifiStandard standard, bool missBlockAck)
+    : TestCase("Test operations in powersave mode, lose BlockAck before entering PS mode: " +
+               std::to_string(missBlockAck)),
       m_standard(standard),
+      m_missBlockAck(missBlockAck),
       m_apErrorModel(CreateObject<ListErrorModel>()),
       m_nonApStaErrorModel(CreateObject<ListErrorModel>()),
       m_nonApMldErrorModel(CreateObject<ListErrorModel>())
@@ -2269,11 +2283,47 @@ WifiPowerSaveModeTest::SetEvents()
                 checkSleep(NON_AP_MLD, 0, WifiPowerManagementMode::WIFI_PM_ACTIVE, AWAKE);
                 checkSleep(NON_AP_MLD, 1, WifiPowerManagementMode::WIFI_PM_POWERSAVE, SLEEP);
                 checkSleep(NON_AP_STA, 0, WifiPowerManagementMode::WIFI_PM_POWERSAVE, SLEEP);
-                // queue a unicast frame with TID 0 at the AP MLD addressed to the non-AP MLD
+                // queue unicast frames with TID 0 at the AP MLD addressed to the non-AP MLD
                 m_apMac->GetDevice()->GetNode()->AddApplication(
-                    GetApplication(nonApMldAddr, 1, 1000, Time{0}));
+                    GetApplication(nonApMldAddr, m_missBlockAck ? 2 : 1, 1000, Time{0}));
             });
         });
+
+    if (m_missBlockAck)
+    {
+        // Leave only the two outstanding MPDUs and their BAR queued when the STA goes to sleep.
+        m_events.emplace_back(WIFI_MAC_QOSDATA, [this](auto psdu, const Time&, uint8_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId, 0, "Expected downlink data on link 0");
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetNMpdus(), 2, "Expected an A-MPDU");
+        });
+        m_events.emplace_back(WIFI_MAC_CTL_BACKRESP,
+                              [=, this](auto psdu, const Time& duration, uint8_t) {
+                                  dropPsdu(psdu, m_apErrorModel);
+                                  Simulator::Schedule(duration + MAX_PROPAGATION_DELAY, [this]() {
+                                      m_apErrorModel->SetList({});
+                                      m_staMacs[0]->SetPowerSaveMode({true, 0});
+                                  });
+                              });
+        m_events.emplace_back(WIFI_MAC_DATA_NULL);
+        m_events.emplace_back(WIFI_MAC_CTL_ACK);
+        m_events.emplace_back(
+            WIFI_MAC_MGT_BEACON,
+            [=, this](auto psdu, const Time&, uint8_t linkId) {
+                NS_TEST_EXPECT_MSG_EQ(+linkId, 1, "Expected a Beacon frame on link 1");
+                NS_TEST_EXPECT_MSG_EQ(
+                    m_apMac->GetBufferedDataFor(m_staMacs[0]->GetAddress(), 0, true),
+                    nullptr,
+                    "Outstanding MPDUs should not be selected for transmission");
+                checkTim(*psdu->begin(),
+                         DTIM,
+                         MCAST_NOT_PENDING,
+                         {{m_staMacs[0]->GetAssociationId(), true}});
+            });
+        m_events.emplace_back(WIFI_MAC_CTL_PSPOLL);
+        m_events.emplace_back(WIFI_MAC_CTL_BACKREQ);
+        m_events.emplace_back(WIFI_MAC_CTL_BACKRESP);
+        return;
+    }
 
     /**
      * (22) The AP MLD transmits the QoS data with TID 0 for the non-AP MLD on link 0, but we force
@@ -3246,6 +3296,8 @@ PowerSaveTestSuite::PowerSaveTestSuite()
     {
         AddTestCase(new WifiPowerSaveModeTest(standard), TestCase::Duration::QUICK);
     }
+
+    AddTestCase(new WifiPowerSaveModeTest(WIFI_STANDARD_80211ax, true), TestCase::Duration::QUICK);
 
     for (const auto enableEmlsr : {false, true})
     {

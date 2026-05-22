@@ -469,10 +469,10 @@ FrameExchangeManager::SendBufferedUnit(Mac48Address sender)
                   sender << " is not in powersave mode");
 
     auto senderMld = GetWifiRemoteStationManager()->GetMldAddress(sender).value_or(sender);
-    auto bu = m_apMac->GetBufferedDataFor(senderMld, m_linkId);
+    auto bu = m_apMac->GetBufferedDataFor(senderMld, m_linkId, true);
     if (!bu)
     {
-        bu = m_apMac->GetBufferedMmpduFor(senderMld, m_linkId);
+        bu = m_apMac->GetBufferedMmpduFor(senderMld, m_linkId, true);
     }
     if (bu)
     {

@@ -166,10 +166,12 @@ class WIFI_EXPORT ApWifiMac : public WifiMac
      *
      * @param address the MLD address, if the destination is an MLD, or the MAC address, otherwise
      * @param linkId the ID of the link for which we check buffered (QoS) data frames
+     * @param toTransmit whether data frames are requested to prepare a transmission
      * @return a buffered (QoS) data frame for the given destination
      */
     Ptr<WifiMpdu> GetBufferedDataFor(Mac48Address address,
-                                     uint8_t linkId = WIFI_LINKID_UNDEFINED) const;
+                                     uint8_t linkId = WIFI_LINKID_UNDEFINED,
+                                     bool toTransmit = false) const;
 
     /**
      * Check whether the AP MLD has buffered MMPDUs for the given destination because non-AP STAs
@@ -178,11 +180,13 @@ class WIFI_EXPORT ApWifiMac : public WifiMac
      * link.
      *
      * @param address the MLD address, if the destination is an MLD, or the MAC address, otherwise
-     * @param linkId the ID of the link for which we check buffered (QoS) data frames
+     * @param linkId the ID of the link for which we check buffered MMPDUs
+     * @param toTransmit whether MMPDUs are requested to prepare a transmission
      * @return a buffered MMPDUs for the given destination
      */
     Ptr<WifiMpdu> GetBufferedMmpduFor(Mac48Address address,
-                                      uint8_t linkId = WIFI_LINKID_UNDEFINED) const;
+                                      uint8_t linkId = WIFI_LINKID_UNDEFINED,
+                                      bool toTransmit = false) const;
 
     /**
      * Check whether the AP MLD has buffered frames with a destination groupcast address to be sent

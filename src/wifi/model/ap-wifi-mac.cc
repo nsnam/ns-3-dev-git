@@ -621,25 +621,31 @@ ApWifiMac::GetCapabilities(uint8_t linkId) const
 }
 
 Ptr<WifiMpdu>
-ApWifiMac::GetBufferedDataFor(Mac48Address address, uint8_t linkId) const
+ApWifiMac::GetBufferedDataFor(Mac48Address address, uint8_t linkId, bool toTransmit) const
 {
+    // when this function is called, the STA is expected to be in power save mode, hence we need
+    // to ignore the POWER_SAVE_MODE queue blocking reason. If we are only checking whether frames
+    // are buffered, we can also ignore queue blocking reasons whose effect is temporary; if we
+    // are checking for frames to be transmitted, instead, we cannot ignore other queue blocking
+    // reasons.
+    auto ignoredReasons = MakeWifiQueueSchedulerLinkMask({WifiQueueBlockedReason::POWER_SAVE_MODE});
+    if (!toTransmit)
+    {
+        ignoredReasons |= WIFI_QUEUE_SCHED_TEMP_REASONS_SET;
+    }
+
     if (!GetQosSupported())
     {
         const auto queueId = MakeWifiUnicastQueueId(WIFI_DATA_QUEUE, address);
-        return GetTxopQueue(AC_BE_NQOS)->PeekByQueueId(queueId);
+        const auto txLinkId =
+            linkId == WIFI_LINKID_UNDEFINED ? std::nullopt : std::optional{linkId};
+        return GetTxopQueue(AC_BE_NQOS)->PeekByQueueId(queueId, nullptr, txLinkId, ignoredReasons);
     }
 
     const auto singleLink = !GetMldAddress(address).has_value();
 
     for (uint8_t tid = 0; tid < 8; ++tid)
     {
-        auto mpdu = GetTxopQueue(QosUtilsMapTidToAc(tid))->PeekByTidAndAddress(tid, address);
-
-        if (!mpdu)
-        {
-            continue; // queue empty, look for another TID
-        }
-
         if (linkId != WIFI_LINKID_UNDEFINED && !singleLink &&
             !TidMappedOnLink(address, WifiDirection::DOWNLINK, tid, linkId))
         {
@@ -649,7 +655,7 @@ ApWifiMac::GetBufferedDataFor(Mac48Address address, uint8_t linkId) const
         // (Sec. 35.3.12.4 802.11be D6.0) An AP MLD shall buffer a BU with a TID at the AP MLD if
         // the TID is not mapped to any link on which the corresponding non-AP STA affiliated with
         // a non-AP MLD is in active mode
-        if (std::none_of(GetLinks().cbegin(), GetLinks().cend(), [=, this](const auto& pair) {
+        if (std::any_of(GetLinks().cbegin(), GetLinks().cend(), [=, this](const auto& pair) {
                 const auto lnkId = pair.first;
                 const auto& link = pair.second;
                 // return true if the STA operating on this link is in active mode and the TID is
@@ -660,15 +666,41 @@ ApWifiMac::GetBufferedDataFor(Mac48Address address, uint8_t linkId) const
                         TidMappedOnLink(address, WifiDirection::DOWNLINK, tid, lnkId));
             }))
         {
-            NS_LOG_DEBUG("Found BU: " << *mpdu << " for STA " << address << " and TID=" << +tid);
-            return mpdu;
+            // this TID is mapped to a link on which the corresponding non-AP STA affiliated with a
+            // non-AP MLD is in active mode or the STA is a single link device and is in active
+            // mode, thus packets with this TID are not buffered
+            continue;
+        }
+
+        const auto linkIds = (linkId == WIFI_LINKID_UNDEFINED) ? GetLinkIds() : std::set{linkId};
+        for (const auto id : linkIds)
+        {
+            // After a missed BlockAck, the TIM must still advertise outstanding MPDUs
+            // so that a PS-Poll can trigger the pending BlockAckReq.
+            const auto mpdu =
+                toTransmit
+                    ? GetQosTxop(tid)->PeekNextMpdu(id, tid, address, nullptr, ignoredReasons)
+                    : GetTxopQueue(QosUtilsMapTidToAc(tid))
+                          ->PeekByTidAndAddress(tid,
+                                                address,
+                                                std::nullopt,
+                                                nullptr,
+                                                id,
+                                                ignoredReasons);
+
+            if (mpdu)
+            {
+                NS_LOG_DEBUG("Found BU: " << *mpdu << " for STA " << address << " and TID=" << +tid
+                                          << " on link " << +id);
+                return mpdu;
+            }
         }
     }
     return nullptr;
 }
 
 Ptr<WifiMpdu>
-ApWifiMac::GetBufferedMmpduFor(Mac48Address address, uint8_t linkId) const
+ApWifiMac::GetBufferedMmpduFor(Mac48Address address, uint8_t linkId, bool toTransmit) const
 {
     // TODO: 802.11be specs (Sec. 35.3.12.4 of D6.0) allow an AP MLD to avoid buffering an
     // MMPDU if a non-AP STA is in active mode, even if the non-AP STA is not the intended
@@ -678,6 +710,16 @@ ApWifiMac::GetBufferedMmpduFor(Mac48Address address, uint8_t linkId) const
     // in powersave mode
     const auto acList = GetQosSupported() ? edcaAcIndices : std::list<AcIndex>{AC_BE_NQOS};
     const auto linkIds = (linkId == WIFI_LINKID_UNDEFINED ? GetLinkIds() : std::set{linkId});
+    // when this function is called, the STA is expected to be in power save mode, hence we need
+    // to ignore the POWER_SAVE_MODE queue blocking reason. If we are only checking whether frames
+    // are buffered, we can also ignore queue blocking reasons whose effect is temporary; if we
+    // are checking for frames to be transmitted, instead, we cannot ignore other queue blocking
+    // reasons.
+    auto ignoredReasons = MakeWifiQueueSchedulerLinkMask({WifiQueueBlockedReason::POWER_SAVE_MODE});
+    if (!toTransmit)
+    {
+        ignoredReasons |= WIFI_QUEUE_SCHED_TEMP_REASONS_SET;
+    }
 
     for (const auto& id : linkIds)
     {
@@ -692,7 +734,7 @@ ApWifiMac::GetBufferedMmpduFor(Mac48Address address, uint8_t linkId) const
                 WIFI_MGT_QUEUE,
                 link.stationManager->GetAffiliatedStaAddress(address).value_or(address));
 
-            if (auto mpdu = GetTxopQueue(aci)->PeekByQueueId(queueId))
+            if (auto mpdu = GetTxopQueue(aci)->PeekByQueueId(queueId, nullptr, id, ignoredReasons))
             {
                 NS_LOG_DEBUG("Found MMPDU: " << *mpdu << " for STA " << address << " on link "
                                              << +id);
@@ -839,13 +881,16 @@ ApWifiMac::HasMoreDataAfter(Ptr<const WifiMpdu> mpdu, uint8_t linkId) const
 
     const auto receiver = GetLink(linkId).stationManager->GetMldAddress(addr1).value_or(addr1);
     const auto isSingleLink = (addr1 == receiver);
+    const auto ignoredReasons =
+        MakeWifiQueueSchedulerLinkMask({WifiQueueBlockedReason::POWER_SAVE_MODE});
 
     // look for buffered data frames
     if (!GetQosSupported())
     {
         const auto queueId = MakeWifiUnicastQueueId(WIFI_DATA_QUEUE, receiver);
         auto start = hdr.IsData() ? mpdu : nullptr;
-        if (auto bu = GetTxopQueue(AC_BE_NQOS)->PeekByQueueId(queueId, start))
+        if (auto bu =
+                GetTxopQueue(AC_BE_NQOS)->PeekByQueueId(queueId, start, linkId, ignoredReasons))
         {
             NS_LOG_DEBUG("Found a buffered unit: " << *bu);
             return true;
@@ -867,7 +912,9 @@ ApWifiMac::HasMoreDataAfter(Ptr<const WifiMpdu> mpdu, uint8_t linkId) const
                               ->PeekByTidAndAddress(tid,
                                                     receiver,
                                                     GetFrameExchangeManager(linkId)->GetAddress(),
-                                                    start))
+                                                    start,
+                                                    linkId,
+                                                    ignoredReasons))
             {
                 NS_LOG_DEBUG("Found a buffered unit: " << *bu);
                 return true;
@@ -881,7 +928,7 @@ ApWifiMac::HasMoreDataAfter(Ptr<const WifiMpdu> mpdu, uint8_t linkId) const
         const auto queueId = MakeWifiUnicastQueueId(WIFI_MGT_QUEUE, addr1);
         auto start = (hdr.IsMgt() && mpdu->GetQueueAc() == aci) ? mpdu : nullptr;
 
-        if (auto bu = GetTxopQueue(aci)->PeekByQueueId(queueId, start))
+        if (auto bu = GetTxopQueue(aci)->PeekByQueueId(queueId, start, linkId, ignoredReasons))
         {
             NS_LOG_DEBUG("Found a buffered unit: " << *bu);
             return true;

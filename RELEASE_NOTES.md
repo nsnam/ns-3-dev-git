@@ -104,6 +104,7 @@ but other contemporaneous versions may also work.
 - (dsdv) #1425 DSDV sockets created on address changes now use a TTL of 1 and abort if they cannot bind to the DSDV port, and removing an address now deletes the routes that used it.
 - (olsr) #1409 OLSR results on multi-interface nodes no longer depend on heap layout.
 - (wifi) Fix identification of QoS old packets for multi-link devices
+- (wifi) Prevent an AP from returning an already in-flight MPDU when searching for a buffered unit to transmit to a STA in PS mode
 
 ## Release 3.49
 
