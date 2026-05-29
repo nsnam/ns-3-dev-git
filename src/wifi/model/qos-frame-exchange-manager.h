@@ -270,16 +270,26 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
     void SetTxopHolder(const WifiMacHeader& hdr, const WifiTxVector& txVector);
 
     /**
-     * Cancel the PIFS recovery event and have the EDCAF attempting PIFS recovery
+     * Handle recovery after a QoS transmission failure. If PIFS recovery is allowed and the
+     * medium is busy, resume recovery when the medium is expected to become idle.
+     *
+     * @param forceCurrentCw whether to leave the contention window unchanged
+     */
+    void RecoverFromTransmissionFailure(bool forceCurrentCw);
+
+    /**
+     * Cancel the PIFS recovery event (if any) and have the EDCAF attempting PIFS recovery (if any)
      * release the channel.
      */
     void CancelPifsRecovery();
 
-    bool m_initialFrame;         //!< true if transmitting the initial frame of a TXOP
-    bool m_pifsRecovery;         //!< true if performing a PIFS recovery after failure
-    EventId m_pifsRecoveryEvent; //!< event associated with an attempt of PIFS recovery
-    Ptr<Txop> m_edcaBackingOff;  //!< channel access function that invoked backoff during TXOP
-    Time m_txNav;                //!< the TXNAV timer
+    bool m_initialFrame;            //!< true if transmitting the initial frame of a TXOP
+    bool m_pifsRecovery;            //!< true if performing a PIFS recovery after failure
+    EventId m_pifsRecoveryEvent;    //!< event associated with an attempt of PIFS recovery
+    EventId m_delayedTxFailedEvent; //!< event scheduled when PIFS recovery can be attempted but
+                                    //!< the start of the PIFS period must be delayed
+    Ptr<Txop> m_edcaBackingOff;     //!< channel access function that invoked backoff during TXOP
+    Time m_txNav;                   //!< the TXNAV timer
     std::optional<Time> m_txNavIfAcked; //!< the value the TXNAV timer must be set to
                                         //!< when the transmitted frame is acknowledged
 };

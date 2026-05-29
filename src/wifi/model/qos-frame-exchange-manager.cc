@@ -100,6 +100,7 @@ QosFrameExchangeManager::Reset()
     m_edca = nullptr;
     m_edcaBackingOff = nullptr;
     m_pifsRecoveryEvent.Cancel();
+    m_delayedTxFailedEvent.Cancel();
     m_initialFrame = false;
     FrameExchangeManager::Reset();
 }
@@ -230,11 +231,16 @@ void
 QosFrameExchangeManager::CancelPifsRecovery()
 {
     NS_LOG_FUNCTION(this);
-    NS_ASSERT(m_pifsRecoveryEvent.IsPending());
+    if (!m_pifsRecoveryEvent.IsPending() && !m_delayedTxFailedEvent.IsPending())
+    {
+        return;
+    }
+
     NS_ASSERT(m_edca);
 
     NS_LOG_DEBUG("Cancel PIFS recovery being attempted by EDCAF " << m_edca);
     m_pifsRecoveryEvent.Cancel();
+    m_delayedTxFailedEvent.Cancel();
     NotifyChannelReleased(ChannelReleaseReason::PIFS_RECOVERY_CANCELLED);
 }
 
@@ -243,12 +249,9 @@ QosFrameExchangeManager::StartTransmission(Ptr<Txop> edca, MHz_u allowedWidth)
 {
     NS_LOG_FUNCTION(this << edca << allowedWidth);
 
-    if (m_pifsRecoveryEvent.IsPending())
-    {
-        // Another AC (having AIFS=1 or lower, if the user changed the default settings)
-        // gained channel access while performing PIFS recovery. Abort PIFS recovery
-        CancelPifsRecovery();
-    }
+    // this AC (having AIFS=1 or lower, if the user changed the default settings) may have
+    // gained channel access while another AC was performing PIFS recovery. Abort PIFS recovery
+    CancelPifsRecovery();
 
     // TODO This will become an assert once no Txop is installed on a QoS station
     if (!edca->IsQosTxop())
@@ -269,12 +272,9 @@ QosFrameExchangeManager::StartTransmission()
     NS_ASSERT(m_edca);
     NS_LOG_FUNCTION(this << m_edca->GetAccessCategory());
 
-    if (m_pifsRecoveryEvent.IsPending())
-    {
-        // Another AC (having AIFS=1 or lower, if the user changed the default settings)
-        // gained channel access while performing PIFS recovery. Abort PIFS recovery
-        CancelPifsRecovery();
-    }
+    // this AC (having AIFS=1 or lower, if the user changed the default settings) may have
+    // gained channel access while another AC was performing PIFS recovery. Abort PIFS recovery
+    CancelPifsRecovery();
 
     if (m_txTimer.IsRunning())
     {
@@ -761,8 +761,19 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         return;
     }
 
+    RecoverFromTransmissionFailure(forceCurrentCw);
+}
+
+void
+QosFrameExchangeManager::RecoverFromTransmissionFailure(bool forceCurrentCw)
+{
+    NS_LOG_FUNCTION(this << forceCurrentCw);
+
     const auto now = Simulator::Now();
-    const auto pifs = m_phy->GetPifs();
+    // this function may schedule itself to be executed at a later time to attempt PIFS recovery and
+    // therefore we cannot be sure that a PHY is still operating on this link, hence retrieve SIFS
+    // and slot duration from the channel access manager
+    const auto pifs = m_channelAccessManager->GetSifs() + m_channelAccessManager->GetSlot();
 
     // If the transmission by the TXOP holder of an MPDU in a non-initial PPDU of a TXOP failed, the
     // STA can perform either a PIFS recovery, as described in 10.23.2.8, perform a backoff as
@@ -774,6 +785,25 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
     {
         if (m_pifsRecovery)
         {
+            // we are allowed to perform PIFS recovery: if the medium is busy, schedule a call to
+            // this function at the time we expect the medium to return idle
+            Time untilIdle;
+            if (m_phy && ((untilIdle = m_phy->GetDelayUntilIdle()).IsStrictlyPositive() ||
+                          m_phy->GetInfoIfRxingPhyHeader()))
+            {
+                // if GetDelayUntilIdle() returns zero and m_endPhyRxEvent is pending, it means
+                // that a PHY header field just ended; in such a case, we want to schedule (now)
+                // a call to this function so that the PHY first schedules an event for the next
+                // PHY header field (or the payload) and then this function correctly determines
+                // the time until the medium is idle
+                m_delayedTxFailedEvent =
+                    Simulator::Schedule(untilIdle,
+                                        &QosFrameExchangeManager::RecoverFromTransmissionFailure,
+                                        this,
+                                        forceCurrentCw);
+                return;
+            }
+
             // After a valid response to the initial frame of a TXOP, if the Duration/ID field is
             // set for multiple frame exchange sequences and there is a subsequent transmission
             // failure, the corresponding channel access function may transmit after the CS

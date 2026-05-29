@@ -1409,17 +1409,11 @@ EhtFrameExchangeManager::NotifyChannelReleased(ChannelReleaseReason reason)
         else if (reason == ChannelReleaseReason::PIFS_RECOVERY_FAILED)
         {
             // (c) TX failed, PIFS recovery was attempted but it failed because the medium has not
-            //     been idle during the last PIFS interval. Most likely, the AP MLD did not receive
-            //     the RXSTART indication for the PPDU sent by the EMLSR client(s), hence the EMLSR
-            //     client switches back when it detects that no other PPDU follows the PPDU it is
-            //     transmitting
-            delay = m_phy->GetDelayUntilIdle();
-            if (GetTxNav() > now + delay + m_phy->GetSifs())
-            {
-                // the EMLSR client waits for another PPDU
-                delay += m_phy->GetSifs() + m_phy->GetSlot() + EMLSR_RX_PHY_START_DELAY;
-            }
-            NS_LOG_DEBUG("PIFS recovery failed, EMLSR client(s) will switch back after " << delay);
+            //     been idle during the last PIFS interval. This likely happened because some OBSS
+            //     STA started a TXOP; make the AP MLD start the transition delay timer for the
+            //     EMLSR client
+            NS_LOG_DEBUG("PIFS recovery failed, start the EMLSR transition delay timer");
+            delay = Time{0};
         }
         else if (reason == ChannelReleaseReason::INSUFFICIENT_TIME_FOR_CF_END)
         {
