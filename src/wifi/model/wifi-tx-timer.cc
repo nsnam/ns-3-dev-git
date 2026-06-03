@@ -66,7 +66,6 @@ WifiTxTimer::Expire()
     if (m_end == now)
     {
         m_impl->Invoke();
-        Cancel();
     }
     else
     {

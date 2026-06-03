@@ -117,7 +117,8 @@ class WIFI_EXPORT WifiTxTimer
     bool IsRunning() const;
 
     /**
-     * Cancel the timer.
+     * Cancel the timer and clear both the set of stations requested to respond to a frame we sent
+     * and the set of stations we still have to receive a response from.
      */
     void Cancel();
 
@@ -274,6 +275,7 @@ WifiTxTimer::Set(Reason reason,
 {
     typedef void (WifiTxTimer::*TimeoutType)(MEM, OBJ, Args...);
 
+    Cancel();
     m_timeoutEvent = Simulator::Schedule(delay, &WifiTxTimer::Expire, this);
     m_reason = reason;
     m_end = Simulator::Now() + delay;
