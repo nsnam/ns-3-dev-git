@@ -442,9 +442,31 @@ EmlsrManager::NotifyMgtFrameReceived(Ptr<const WifiMpdu> mpdu, uint8_t linkId)
 
         if (m_nextEmlsrLinks && !m_nextEmlsrLinks->empty())
         {
-            // a non-empty set of EMLSR links have been configured, hence enable EMLSR mode
-            // on those links
-            SendEmlOmn();
+            auto phy = m_staMac->GetWifiPhy(linkId);
+            NS_ASSERT_MSG(phy, "No PHY on link " << +linkId);
+
+            // a non-empty set of EMLSR links have been configured, hence enable EMLSR mode on
+            // those links by sending an EML OMN frame as soon as the transmission of the Ack ends
+            // (to prevent that the AP may discard it because this client is not yet associated)
+            CallbackBase cb = Callback<void, WifiConstPsduMap, WifiTxVector, Watt_u>(
+                [=, this](WifiConstPsduMap psduMap, WifiTxVector txVector, Watt_u /* txPower */) {
+                    NS_ASSERT_MSG(psduMap.size() == 1 &&
+                                      psduMap.begin()->second->GetNMpdus() == 1 &&
+                                      psduMap.begin()->second->GetHeader(0).IsAck(),
+                                  "Expected a Normal Ack after Association Response frame");
+
+                    auto ackDuration =
+                        WifiPhy::CalculateTxDuration(psduMap, txVector, phy->GetPhyBand());
+
+                    Simulator::Schedule(ackDuration, &EmlsrManager::SendEmlOmn, this);
+                });
+
+            // connect the callback to the PHY TX begin trace to catch the Ack and disconnect
+            // after its transmission begins
+            phy->TraceConnectWithoutContext("PhyTxPsduBegin", cb);
+            Simulator::Schedule(phy->GetSifs() + TimeStep(1), [=]() {
+                phy->TraceDisconnectWithoutContext("PhyTxPsduBegin", cb);
+            });
         }
     }
 

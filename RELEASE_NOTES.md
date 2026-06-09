@@ -105,6 +105,7 @@ but other contemporaneous versions may also work.
 - (olsr) #1409 OLSR results on multi-interface nodes no longer depend on heap layout.
 - (wifi) Fix identification of QoS old packets for multi-link devices
 - (wifi) Prevent an AP from returning an already in-flight MPDU when searching for a buffered unit to transmit to a STA in PS mode
+- (wifi) Delay sending the EML OMN frame until after the Ack following the Association Response is sent, to avoid the possibility that the AP discards the EML OMN frame because the EMLSR client is not yet associated
 
 ## Release 3.49
 

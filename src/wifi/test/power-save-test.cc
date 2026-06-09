@@ -2987,6 +2987,9 @@ WifiPsModeAttributesTest::InsertEvents()
     {
         if (m_enableEmlsr)
         {
+            // Data null frame to switch the STA on the association link to power save mode.
+            m_events.emplace_back(WIFI_MAC_DATA_NULL);
+            m_events.emplace_back(WIFI_MAC_CTL_ACK);
             // EML OMN request
             m_events.emplace_back(WIFI_MAC_MGT_ACTION);
             m_events.emplace_back(WIFI_MAC_CTL_ACK);
