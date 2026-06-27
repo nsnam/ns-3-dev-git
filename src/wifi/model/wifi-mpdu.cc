@@ -336,7 +336,7 @@ WifiMpdu::GetExpiryTime() const
 void
 WifiMpdu::SetInFlight(uint8_t linkId) const
 {
-    GetQueueIt()->inflights[linkId] = Ptr(const_cast<WifiMpdu*>(this));
+    GetQueueIt()->inflights[linkId] = {.mpdu = Ptr(const_cast<WifiMpdu*>(this))};
 }
 
 void
@@ -364,6 +364,22 @@ bool
 WifiMpdu::IsInFlight() const
 {
     return IsQueued() && !GetQueueIt()->inflights.empty();
+}
+
+void
+WifiMpdu::SetTimedOut(linkId_t linkId) const
+{
+    NS_ASSERT_MSG(IsQueued() && GetQueueIt()->inflights.contains(linkId),
+                  "MPDU is not in-flight on link " << +linkId);
+    GetQueueIt()->inflights.at(linkId).timedOut = true;
+}
+
+bool
+WifiMpdu::GetTimedOut(linkId_t linkId) const
+{
+    NS_ASSERT_MSG(IsQueued() && GetQueueIt()->inflights.contains(linkId),
+                  "MPDU is not in-flight on link " << +linkId);
+    return GetQueueIt()->inflights.at(linkId).timedOut;
 }
 
 void

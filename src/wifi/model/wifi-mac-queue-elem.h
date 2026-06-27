@@ -10,6 +10,7 @@
 #define WIFI_MAC_QUEUE_ELEM_H
 
 #include "qos-utils.h"
+#include "wifi-utils.h"
 
 #include "ns3/callback.h"
 #include "ns3/nstime.h"
@@ -39,12 +40,19 @@ class WifiMpdu;
  */
 struct WIFI_EXPORT WifiMacQueueElem
 {
+    /// Information for in-flight MPDUs
+    struct InFlightInfo
+    {
+        Ptr<WifiMpdu> mpdu;   ///< the in-flight MPDU
+        bool timedOut{false}; ///< whether the MPDU transmission timed out (no BlockAck response)
+    };
+
     Ptr<WifiMpdu> mpdu;                         ///< MPDU stored by this element
     Time expiryTime{0};                         ///< expiry time of the MPDU (set by WifiMacQueue)
     AcIndex ac{AC_UNDEF};                       ///< the Access Category associated with the queue
                                                 ///< storing this element (set by WifiMacQueue)
     bool expired{false};                        ///< whether this MPDU has been marked as expired
-    std::map<uint8_t, Ptr<WifiMpdu>> inflights; ///< map of MPDUs in-flight on each link
+    std::map<linkId_t, InFlightInfo> inflights; ///< map of MPDUs in-flight on each link
     Callback<void, Ptr<WifiMpdu>> deleter;      ///< reset the iterator stored by the MPDU
 
     /**

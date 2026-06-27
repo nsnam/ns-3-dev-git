@@ -99,7 +99,7 @@ WifiMacQueue::GetAlias(Ptr<const WifiMpdu> mpdu, uint8_t linkId)
     if (auto aliasIt = GetIt(mpdu)->inflights.find(linkId);
         aliasIt != GetIt(mpdu)->inflights.cend())
     {
-        return aliasIt->second;
+        return aliasIt->second.mpdu;
     }
     return nullptr;
 }

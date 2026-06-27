@@ -1721,6 +1721,14 @@ HtFrameExchangeManager::MissedBlockAck(Ptr<WifiPsdu> psdu, const WifiTxVector& t
             // notify remote station manager if at least an MPDU was dropped
             GetWifiRemoteStationManager()->ReportFinalDataFailed(droppedMpdu);
         }
+
+        for (const auto& mpdu : *PeekPointer(psdu))
+        {
+            if (mpdu->GetInFlightLinkIds().contains(m_linkId))
+            {
+                mpdu->SetTimedOut(m_linkId);
+            }
+        }
     }
 
     Ptr<QosTxop> edca = m_mac->GetQosTxop(tid);

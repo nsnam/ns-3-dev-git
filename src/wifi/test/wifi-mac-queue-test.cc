@@ -163,7 +163,7 @@ WifiExtractExpiredMpdusTest::Enqueue(Mac48Address rxAddr, bool inflight, Time ex
     elemIt->expiryTime = expiryTime;
     if (inflight)
     {
-        elemIt->inflights.emplace(0, mpdu);
+        elemIt->inflights[0] = {.mpdu = mpdu};
     }
     elemIt->deleter = [](auto mpdu) {};
 }

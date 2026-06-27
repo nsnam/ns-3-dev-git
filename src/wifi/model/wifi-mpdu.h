@@ -225,6 +225,23 @@ class WIFI_EXPORT WifiMpdu : public SimpleRefCount<WifiMpdu>
     bool IsInFlight() const;
 
     /**
+     * Mark this in-flight MPDU as timed out, i.e., no BlockAck response was received after being
+     * transmitted on the given link.
+     *
+     * @param linkId the ID of the given link
+     */
+    void SetTimedOut(linkId_t linkId) const;
+
+    /**
+     * Get whether this in-flight MPDU is marked as timed out, i.e., no BlockAck response was
+     * received after being transmitted on the given link.
+     *
+     * @param linkId the ID of the given link
+     * @return whether this in-flight MPDU is marked as timed out on the given link
+     */
+    bool GetTimedOut(linkId_t linkId) const;
+
+    /**
      * Set the sequence number of this MPDU (and of the original copy, if this is an alias)
      * to the given value. Also, record that a sequence number has been assigned to this MPDU.
      *
