@@ -444,13 +444,13 @@ BlockAckManager::SetBlockAckThreshold(uint8_t nPackets)
 }
 
 BlockAckManager::PacketQueueI
-BlockAckManager::HandleInFlightMpdu(uint8_t linkId,
-                                    PacketQueueI mpduIt,
+BlockAckManager::HandleInFlightMpdu(PacketQueueI mpduIt,
                                     MpduStatus status,
                                     const OriginatorAgreementsI& it,
-                                    const Time& now)
+                                    const Time& now,
+                                    const std::set<linkId_t>& linkIds)
 {
-    NS_LOG_FUNCTION(this << linkId << **mpduIt << static_cast<uint8_t>(status));
+    NS_LOG_FUNCTION(this << **mpduIt << static_cast<uint8_t>(status) << linkIds);
 
     if (!(*mpduIt)->IsQueued())
     {
@@ -495,6 +495,11 @@ BlockAckManager::HandleInFlightMpdu(uint8_t linkId,
         return (prevIt.has_value() ? std::next(prevIt.value()) : it->second.second.begin());
     }
 
+    for (const auto linkId : linkIds)
+    {
+        (*mpduIt)->ResetInFlight(linkId); // no longer in flight; will be if retransmitted
+    }
+
     if (status == STAY_INFLIGHT)
     {
         // the MPDU has to stay in flight, do nothing
@@ -503,7 +508,6 @@ BlockAckManager::HandleInFlightMpdu(uint8_t linkId,
 
     NS_ASSERT(status == TO_RETRANSMIT);
     (*mpduIt)->GetHeader().SetRetry();
-    (*mpduIt)->ResetInFlight(linkId); // no longer in flight; will be if retransmitted
 
     return it->second.second.erase(mpduIt);
 }
@@ -533,7 +537,7 @@ BlockAckManager::NotifyGotAck(uint8_t linkId, Ptr<const WifiMpdu> mpdu)
         if ((*queueIt)->GetHeader().GetSequenceNumber() == mpdu->GetHeader().GetSequenceNumber())
         {
             m_queue->DequeueIfQueued({*queueIt});
-            HandleInFlightMpdu(linkId, queueIt, ACKNOWLEDGED, it, Simulator::Now());
+            HandleInFlightMpdu(queueIt, ACKNOWLEDGED, it, Simulator::Now());
             break;
         }
     }
@@ -575,7 +579,7 @@ BlockAckManager::NotifyMissedAck(uint8_t linkId, Ptr<WifiMpdu> mpdu)
     {
         if ((*queueIt)->GetHeader().GetSequenceNumber() == mpdu->GetHeader().GetSequenceNumber())
         {
-            HandleInFlightMpdu(linkId, queueIt, TO_RETRANSMIT, it, Simulator::Now());
+            HandleInFlightMpdu(queueIt, TO_RETRANSMIT, it, Simulator::Now(), {linkId});
             break;
         }
     }
@@ -644,7 +648,7 @@ BlockAckManager::NotifyGotBlockAck(uint8_t linkId,
                 m_txOkCallback(*queueIt);
             }
             acked.emplace_back(*queueIt);
-            queueIt = HandleInFlightMpdu(linkId, queueIt, ACKNOWLEDGED, it, now);
+            queueIt = HandleInFlightMpdu(queueIt, ACKNOWLEDGED, it, now);
         }
         else
         {
@@ -655,25 +659,34 @@ BlockAckManager::NotifyGotBlockAck(uint8_t linkId,
     // Dequeue all acknowledged MPDUs at once
     m_queue->DequeueIfQueued(acked);
 
-    // Remaining outstanding MPDUs have not been acknowledged
+    // Process remaining outstanding MPDUs (those corresponding to '0's in the bitmap)
     for (auto queueIt = it->second.second.begin(); queueIt != it->second.second.end();)
     {
-        // transmission actually failed if the MPDU is inflight only on the same link on
-        // which we received the BlockAck frame
-        auto linkIds = (*queueIt)->GetInFlightLinkIds();
+        const auto linkIds = (*queueIt)->GetInFlightLinkIds();
+        std::set<linkId_t> noInflightIds;
 
-        if (linkIds.size() == 1 && *linkIds.begin() == linkId)
+        for (const auto id : linkIds)
         {
-            nFailedMpdus++;
-            if (!m_txFailedCallback.IsNull())
+            // if the MPDU is in-flight on the same link as the received BlockAck, then its
+            // transmission on that link failed; if the MPDU is in-flight on a different link and
+            // marked as timed out, then the transmission of the MPDU on that link failed
+            if ((id == linkId) || (*queueIt)->GetTimedOut(id))
             {
-                m_txFailedCallback(*queueIt);
+                // transmission failed, the MPDU is no longer in-flight on this link
+                noInflightIds.insert(id);
+
+                nFailedMpdus++;
+                if (!m_txFailedCallback.IsNull())
+                {
+                    m_txFailedCallback(*queueIt);
+                }
             }
-            queueIt = HandleInFlightMpdu(linkId, queueIt, TO_RETRANSMIT, it, now);
-            continue;
         }
 
-        queueIt = HandleInFlightMpdu(linkId, queueIt, STAY_INFLIGHT, it, now);
+        // keep the MPDU in the queue of outstanding packets if it is still in-flight on some link
+        auto status = (linkIds.size() > noInflightIds.size()) ? STAY_INFLIGHT : TO_RETRANSMIT;
+
+        queueIt = HandleInFlightMpdu(queueIt, status, it, now, noInflightIds);
     }
 
     return {nSuccessfulMpdus, nFailedMpdus};
@@ -766,7 +779,7 @@ BlockAckManager::NotifyGotGcrBlockAck(uint8_t linkId,
                     }
                     ackedMpdus.emplace_back(*queueIt);
                 }
-                queueIt = HandleInFlightMpdu(linkId, queueIt, ACKNOWLEDGED, it, now);
+                queueIt = HandleInFlightMpdu(queueIt, ACKNOWLEDGED, it, now);
             }
             else
             {
@@ -786,25 +799,35 @@ BlockAckManager::NotifyGotGcrBlockAck(uint8_t linkId,
         it = GetOriginatorBaAgreement(member, tid, blockAck.GetGcrGroupAddress());
         for (auto queueIt = it->second.second.begin(); queueIt != it->second.second.end();)
         {
-            // transmission actually failed if the MPDU is inflight only on the same link on
-            // which we received the BlockAck frame
-            auto linkIds = (*queueIt)->GetInFlightLinkIds();
+            const auto linkIds = (*queueIt)->GetInFlightLinkIds();
+            std::set<linkId_t> noInflightIds;
 
-            if (linkIds.size() == 1 && *linkIds.begin() == linkId)
+            for (const auto id : linkIds)
             {
-                if (countAndNotify)
+                // if the MPDU is in-flight on the same link as the received BlockAck, then its
+                // transmission on that link failed; if the MPDU is in-flight on a different link
+                // and marked as timed out, then the transmission of the MPDU on that link failed
+                if ((id == linkId) || (*queueIt)->GetTimedOut(id))
                 {
-                    nFailedMpdus++;
-                    if (!m_txFailedCallback.IsNull())
+                    // transmission failed, the MPDU is no longer in-flight on this link
+                    noInflightIds.insert(id);
+
+                    if (countAndNotify)
                     {
-                        m_txFailedCallback(*queueIt);
+                        nFailedMpdus++;
+                        if (!m_txFailedCallback.IsNull())
+                        {
+                            m_txFailedCallback(*queueIt);
+                        }
                     }
                 }
-                queueIt = HandleInFlightMpdu(linkId, queueIt, TO_RETRANSMIT, it, now);
-                continue;
             }
 
-            queueIt = HandleInFlightMpdu(linkId, queueIt, STAY_INFLIGHT, it, now);
+            // keep the MPDU in the queue of outstanding packets if it is still in-flight on some
+            // link
+            auto status = (linkIds.size() > noInflightIds.size()) ? STAY_INFLIGHT : TO_RETRANSMIT;
+
+            queueIt = HandleInFlightMpdu(queueIt, status, it, now, noInflightIds);
         }
         countAndNotify = false;
     }
@@ -830,14 +853,15 @@ BlockAckManager::NotifyMissedBlockAck(uint8_t linkId, const Mac48Address& recipi
     // re-inserted if retransmitted)
     for (auto mpduIt = it->second.second.begin(); mpduIt != it->second.second.end();)
     {
-        // MPDUs that were transmitted on another link shall stay inflight
         auto linkIds = (*mpduIt)->GetInFlightLinkIds();
-        if (!linkIds.contains(linkId))
-        {
-            mpduIt = HandleInFlightMpdu(linkId, mpduIt, STAY_INFLIGHT, it, now);
-            continue;
-        }
-        mpduIt = HandleInFlightMpdu(linkId, mpduIt, TO_RETRANSMIT, it, now);
+
+        // the MPDU is no longer in-flight on the link on which the Block Ack timeout occurred
+        linkIds.erase(linkId);
+
+        // keep the MPDU in the queue of outstanding packets if it is still in-flight on some link
+        auto status = linkIds.empty() ? TO_RETRANSMIT : STAY_INFLIGHT;
+
+        mpduIt = HandleInFlightMpdu(mpduIt, status, it, now, {linkId});
     }
 }
 
@@ -1152,7 +1176,7 @@ BlockAckManager::NeedBarRetransmission(uint8_t tid, const Mac48Address& recipien
     for (auto mpduIt = it->second.second.begin(); mpduIt != it->second.second.end();)
     {
         // remove MPDU if old or with expired lifetime
-        mpduIt = HandleInFlightMpdu(SINGLE_LINK_OP_ID, mpduIt, STAY_INFLIGHT, it, now);
+        mpduIt = HandleInFlightMpdu(mpduIt, STAY_INFLIGHT, it, now);
 
         if (mpduIt != it->second.second.begin())
         {

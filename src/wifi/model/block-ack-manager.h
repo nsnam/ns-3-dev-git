@@ -24,6 +24,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 
 namespace ns3
 {
@@ -644,25 +645,25 @@ class WIFI_EXPORT BlockAckManager : public Object
         std::optional<Mac48Address> gcrGroupAddr = std::nullopt) const;
 
     /**
-     * Handle the given in flight MPDU based on its given status. If the status is
-     * ACKNOWLEDGED, the MPDU is removed from both the EDCA queue and the queue of
-     * in flight MPDUs. If the status is TO_RETRANSMIT, the MPDU is only removed
-     * from the queue of in flight MPDUs. Note that the MPDU is removed from both
-     * queues (independently of the status) if the MPDU is not stored in the EDCA
-     * queue, is an old packet or its lifetime expired.
+     * Handle the given in flight MPDU based on its given status. If the status is ACKNOWLEDGED, the
+     * MPDU is removed from both the EDCA queue and the queue of in flight MPDUs. If the status is
+     * TO_RETRANSMIT, the MPDU is only removed from the queue of in flight MPDUs. Note that the MPDU
+     * is removed from both queues (independently of the status) if the MPDU is not stored in the
+     * EDCA queue, is an old packet or its lifetime expired.
      *
-     * @param linkId the ID of the link on which the MPDU has been transmitted
      * @param mpduIt an iterator pointing to the MPDU in the queue of in flight MPDUs
      * @param status the status of the in flight MPDU
      * @param it iterator pointing to the Block Ack agreement
      * @param now the current time
+     * @param linkIds the set of links on which the MPDU shall no longer be marked as in-flight
+     *        (ignored in case the status is ACKNOWLEDGED)
      * @return an iterator pointing to the next MPDU in the queue of in flight MPDUs
      */
-    PacketQueueI HandleInFlightMpdu(uint8_t linkId,
-                                    PacketQueueI mpduIt,
+    PacketQueueI HandleInFlightMpdu(PacketQueueI mpduIt,
                                     MpduStatus status,
                                     const OriginatorAgreementsI& it,
-                                    const Time& now);
+                                    const Time& now,
+                                    const std::set<linkId_t>& linkIds = {});
 
     /**
      * Handle discarded MPDU by making the transmit window advance beyond the discarded frame.
