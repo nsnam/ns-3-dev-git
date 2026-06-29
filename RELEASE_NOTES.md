@@ -106,6 +106,7 @@ but other contemporaneous versions may also work.
 - (wifi) Fix identification of QoS old packets for multi-link devices
 - (wifi) Prevent an AP from returning an already in-flight MPDU when searching for a buffered unit to transmit to a STA in PS mode
 - (wifi) Delay sending the EML OMN frame until after the Ack following the Association Response is sent, to avoid the possibility that the AP discards the EML OMN frame because the EMLSR client is not yet associated
+- (wifi) A BlockAckReq prepared after a Block Ack timeout on a link can now be sent on any link (instead of being constrained to be sent on the same link as the failed data transmission)
 
 ## Release 3.49
 

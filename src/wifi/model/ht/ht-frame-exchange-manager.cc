@@ -1745,16 +1745,6 @@ HtFrameExchangeManager::MissedBlockAck(Ptr<WifiPsdu> psdu, const WifiTxVector& t
         if (retransmitBar)
         {
             NS_LOG_DEBUG("Missed Block Ack, transmit a BlockAckReq");
-            /**
-             * The BlockAckReq must be sent on the same link as the data frames to avoid issues.
-             * As an example, assume that an A-MPDU is sent on link 0, the BlockAck timer
-             * expires and the BlockAckReq is sent on another link (e.g., on link 1). When the
-             * originator processes the BlockAck response, it will not interpret a '0' in the
-             * bitmap corresponding to the transmitted MPDUs as a negative acknowledgment,
-             * because the BlockAck is received on a different link than the one on which the
-             * MPDUs are (still) inflight. Hence, such MPDUs stay inflight and are not
-             * retransmitted.
-             */
             if (isBar)
             {
                 psdu->GetHeader(0).SetRetry();
@@ -1762,7 +1752,7 @@ HtFrameExchangeManager::MissedBlockAck(Ptr<WifiPsdu> psdu, const WifiTxVector& t
             else if (m_mac->CanForwardPacketsTo(recipient))
             {
                 // missed block ack after data frame with Implicit BAR Ack policy
-                auto [reqHdr, hdr] = edca->PrepareBlockAckRequest(recipient, tid);
+                auto [reqHdr, hdr] = edca->PrepareBlockAckRequest(recipientMld, tid);
                 GetBaManager(tid)->ScheduleBar(reqHdr, hdr);
             }
         }
