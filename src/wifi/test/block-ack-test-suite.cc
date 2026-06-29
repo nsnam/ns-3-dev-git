@@ -16,6 +16,7 @@
 #include "ns3/mac-rx-middle.h"
 #include "ns3/mobility-helper.h"
 #include "ns3/multi-model-spectrum-channel.h"
+#include "ns3/node-list.h"
 #include "ns3/originator-block-ack-agreement.h"
 #include "ns3/packet-socket-client.h"
 #include "ns3/packet-socket-helper.h"
@@ -24,7 +25,9 @@
 #include "ns3/qos-txop.h"
 #include "ns3/qos-utils.h"
 #include "ns3/recipient-block-ack-agreement.h"
+#include "ns3/rng-seed-manager.h"
 #include "ns3/spectrum-wifi-helper.h"
+#include "ns3/sta-wifi-mac.h"
 #include "ns3/string.h"
 #include "ns3/test.h"
 #include "ns3/wifi-default-ack-manager.h"
@@ -33,8 +36,10 @@
 #include "ns3/wifi-mpdu.h"
 #include "ns3/wifi-net-device.h"
 #include "ns3/wifi-phy.h"
+#include "ns3/wifi-static-setup-helper.h"
 #include "ns3/yans-wifi-helper.h"
 
+#include <iomanip>
 #include <list>
 
 using namespace ns3;
@@ -2241,6 +2246,434 @@ OrigBlockAckWindowStalled::DoRun()
  * @ingroup wifi-test
  * @ingroup tests
  *
+ * @brief Test BlockAckReq sent on a link other than the one used to send the data frame
+ *
+ * An AP MLD sends an A-MPDU to an associated non-AP MLD. The first MPDU in the A-MPDU is corrupted
+ * and so is the BlockAck response sent by the non-AP MLD. We make sure that the backoff that is
+ * started on the link used to send the A-MPDU after the BlockAck timeout ends after the backoff
+ * running on the other link, hence the BlockAckReq prepared after the missed BlockAck is sent on a
+ * different link than the one used to send the A-MPDU.
+ *
+ *        ┌────┬────┬────┐
+ *        │QoS │QoS │QoS │
+ *  AP    │Data│Data│Data│                                            link X
+ *  ──────┴───X┴────┴────┴┬──X──────────────────────────────────────────────
+ *  STA                   │BA│
+ *                        └──┘                   |---------| <-- can occur on any link
+ *                                               ┌────┐
+ *                                 ┌───┐         │QoS │
+ *  AP                             │BAR│         │Data│               link Y
+ *  ───────────────────────────────┴───┴┬──┬─────┴────┴┬───┬────────────────
+ *  STA                                 │BA│           │Ack│
+ *                                      └──┘           └───┘
+ */
+class BlockAckReqOnOtherLinkTest : public TestCase
+{
+  public:
+    BlockAckReqOnOtherLinkTest();
+    ~BlockAckReqOnOtherLinkTest() override = default;
+
+  protected:
+    /**
+     * Callback invoked when a FEM passes PSDUs to the PHY.
+     *
+     * @param mac the MAC transmitting the PSDUs
+     * @param phyId the ID of the PHY transmitting the PSDUs
+     * @param psduMap the PSDU map
+     * @param txVector the TX vector
+     * @param txPower the tx power
+     */
+    void Transmit(Ptr<WifiMac> mac,
+                  uint8_t phyId,
+                  WifiConstPsduMap psduMap,
+                  WifiTxVector txVector,
+                  Watt_u txPower);
+
+    /**
+     * @param dir the traffic direction (uplink/downlink)
+     * @param count the number of packets to generate
+     * @param pktSize the size of the packets to generate
+     * @param priority user priority for generated packets
+     * @return an application generating the given number packets from/to the AP to/from the STA
+     */
+    Ptr<PacketSocketClient> GetApplication(WifiDirection dir,
+                                           std::size_t count,
+                                           std::size_t pktSize,
+                                           uint8_t priority = 0) const;
+
+    /**
+     * Function to trace packets received by the server applications
+     * @param nodeId the ID of the node that received the packet
+     * @param p the packet
+     * @param addr the address
+     */
+    virtual void L7Receive(uint32_t nodeId, Ptr<const Packet> p, const Address& addr);
+
+    /// Actions and checks to perform upon the transmission of each frame
+    struct Events
+    {
+        /**
+         * Constructor.
+         *
+         * @param type the frame MAC header type
+         * @param f function to perform actions and checks
+         */
+        Events(WifiMacType type,
+               std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>&& f = {})
+            : hdrType(type),
+              func(f)
+        {
+        }
+
+        WifiMacType hdrType; ///< MAC header type of frame being transmitted
+        std::function<void(Ptr<const WifiPsdu>, const WifiTxVector&, linkId_t)>
+            func; ///< function to perform actions and checks
+    };
+
+    /// Insert elements in the list of expected events (transmitted frames)
+    void InsertEvents();
+
+  private:
+    void DoSetup() override;
+    void DoRun() override;
+
+    /// Colon separated (no spaces) list of channel settings for the links of AP and STA
+    std::string m_channels{"{36,0,BAND_5GHZ,0}:{1,0,BAND_6GHZ,0}"};
+    Ptr<ApWifiMac> m_apMac;              ///< AP wifi MAC
+    Ptr<StaWifiMac> m_staMac;            ///< STA wifi MAC
+    std::list<Events> m_events;          //!< list of events for a test run
+    Ptr<ListErrorModel> m_apErrorModel;  ///< error model to install on the AP MLD
+    Ptr<ListErrorModel> m_staErrorModel; ///< error model to install on the non-AP MLD
+    PacketSocketAddress m_ulSocket;      ///< packet socket address for UL traffic
+    PacketSocketAddress m_dlSocket;      ///< packet socket address for DL traffic
+    const std::size_t m_nPackets{3};     ///< number of generated packets
+    std::vector<std::size_t> m_rxPkts;   ///< number of packets received at application layer
+                                         ///< by AP and STAs (index is node ID)
+    linkId_t m_1stDataLinkId{};          ///< ID of the link used to transmit the first data frame
+    Time m_duration{MilliSeconds(500)};  ///< simulation duration
+};
+
+BlockAckReqOnOtherLinkTest::BlockAckReqOnOtherLinkTest()
+    : TestCase("Test BlockAckReq sent on a link other than the one used to send the data frame"),
+      m_apErrorModel(CreateObject<ListErrorModel>()),
+      m_staErrorModel(CreateObject<ListErrorModel>()),
+      m_rxPkts(2, 0)
+{
+}
+
+void
+BlockAckReqOnOtherLinkTest::Transmit(Ptr<WifiMac> mac,
+                                     uint8_t phyId,
+                                     WifiConstPsduMap psduMap,
+                                     WifiTxVector txVector,
+                                     Watt_u txPower)
+{
+    const auto linkId = mac->GetLinkForPhy(phyId);
+    NS_TEST_ASSERT_MSG_EQ(linkId.has_value(), true, "No link found for PHY ID " << +phyId);
+
+    for (const auto& [aid, psdu] : psduMap)
+    {
+        std::stringstream ss;
+        ss << std::setprecision(10) << " Link ID " << +linkId.value() << " Phy ID " << +phyId
+           << " #MPDUs " << psdu->GetNMpdus();
+        for (auto it = psdu->begin(); it != psdu->end(); ++it)
+        {
+            ss << "\n" << **it;
+        }
+        NS_LOG_INFO(ss.str());
+    }
+    NS_LOG_INFO("TXVECTOR = " << txVector << "\n");
+
+    const auto psdu = psduMap.cbegin()->second;
+    const auto& hdr = psdu->GetHeader(0);
+
+    NS_TEST_ASSERT_MSG_EQ(m_events.empty(),
+                          false,
+                          "Transmitted " << hdr.GetTypeString() << " but no event left");
+
+    // check that the expected frame is being transmitted
+    NS_TEST_EXPECT_MSG_EQ(WifiMacHeader(m_events.front().hdrType).GetTypeString(),
+                          hdr.GetTypeString(),
+                          "Unexpected MAC header type for frame transmitted at time "
+                              << Simulator::Now().As(Time::US));
+    // perform actions/checks, if any
+    if (m_events.front().func)
+    {
+        m_events.front().func(psdu, txVector, linkId.value());
+    }
+
+    m_events.pop_front();
+}
+
+Ptr<PacketSocketClient>
+BlockAckReqOnOtherLinkTest::GetApplication(WifiDirection dir,
+                                           std::size_t count,
+                                           std::size_t pktSize,
+                                           uint8_t priority) const
+{
+    auto client = CreateObject<PacketSocketClient>();
+    client->SetAttribute("PacketSize", UintegerValue(pktSize));
+    client->SetAttribute("MaxPackets", UintegerValue(count));
+    client->SetAttribute("Interval", TimeValue(Time{0}));
+    client->SetAttribute("Priority", UintegerValue(priority));
+    client->SetRemote(dir == WifiDirection::DOWNLINK ? m_dlSocket : m_ulSocket);
+    client->SetStartTime(Time{0});
+    client->SetStopTime(m_duration - Simulator::Now());
+
+    return client;
+}
+
+void
+BlockAckReqOnOtherLinkTest::DoSetup()
+{
+    // keep requesting channel access on the link that is not used to send the first data frame
+    Config::SetDefault("ns3::ChannelAccessManager::GenerateBackoffIfTxopWithoutTx",
+                       BooleanValue(true));
+
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+    int64_t streamNumber = 30;
+
+    NodeContainer staNode(1);
+    NodeContainer apNode(1);
+    NetDeviceContainer devices;
+
+    WifiHelper wifi;
+    wifi.SetStandard(WIFI_STANDARD_80211be);
+    wifi.SetRemoteStationManager("ns3::ConstantRateWifiManager");
+
+    auto spectrumChannel = CreateObject<MultiModelSpectrumChannel>();
+
+    auto strings = SplitString(m_channels, ":");
+    SpectrumWifiPhyHelper phy{static_cast<uint8_t>(strings.size())};
+    for (std::size_t id = 0; id < strings.size(); ++id)
+    {
+        phy.Set(id, "ChannelSettings", StringValue(strings[id]));
+    }
+    phy.SetPcapDataLinkType(WifiPhyHelper::DLT_IEEE802_11_RADIO);
+    phy.SetChannel(spectrumChannel);
+
+    Ssid ssid("test-ssid");
+    WifiMacHelper mac;
+
+    mac.SetType("ns3::StaWifiMac", "Ssid", SsidValue(ssid));
+    devices.Add(wifi.Install(phy, mac, staNode));
+
+    mac.SetType("ns3::ApWifiMac", "BeaconGeneration", BooleanValue(false), "Ssid", SsidValue(ssid));
+    devices.Add(wifi.Install(phy, mac, apNode));
+
+    // Assign fixed streams to random variables in use
+    streamNumber += WifiHelper::AssignStreams(devices, streamNumber);
+
+    MobilityHelper mobility;
+    auto positionAlloc = CreateObject<ListPositionAllocator>();
+
+    positionAlloc->Add(Vector(0.0, 0.0, 0.0));  // AP MLD
+    positionAlloc->Add(Vector(0.0, 10.0, 0.0)); // non-AP MLD
+    mobility.SetPositionAllocator(positionAlloc);
+
+    mobility.SetMobilityModel("ns3::ConstantPositionMobilityModel");
+    mobility.Install(apNode);
+    mobility.Install(staNode);
+
+    for (uint32_t i = 0; i < devices.GetN(); ++i)
+    {
+        auto mac = DynamicCast<WifiNetDevice>(devices.Get(i))->GetMac();
+
+        if (i == 0)
+        {
+            m_staMac = DynamicCast<StaWifiMac>(mac);
+        }
+        else
+        {
+            m_apMac = DynamicCast<ApWifiMac>(mac);
+        }
+
+        // set data and control mode for remote station managers
+        for (const auto linkId : mac->GetLinkIds())
+        {
+            const auto band = mac->GetWifiPhy(linkId)->GetPhyBand();
+            std::string ctrlMode{"OfdmRate6Mbps"};
+            if (band == WIFI_PHY_BAND_6GHZ)
+            {
+                ctrlMode = "HeMcs0";
+            }
+            else if (band == WIFI_PHY_BAND_2_4GHZ)
+            {
+                ctrlMode = "ErpOfdmRate6Mbps";
+            }
+
+            const auto rsm = mac->GetWifiRemoteStationManager(linkId);
+            rsm->SetAttribute("DataMode", StringValue("EhtMcs0"));
+            rsm->SetAttribute("ControlMode", StringValue(ctrlMode));
+        }
+    }
+
+    /* static setup of association and BA agreements */
+    WifiStaticSetupHelper::SetStaticAssociation(m_apMac->GetDevice(), m_staMac->GetDevice());
+    WifiStaticSetupHelper::SetStaticBlockAck(m_apMac->GetDevice(), m_staMac->GetDevice(), 0);
+    WifiStaticSetupHelper::SetStaticBlockAck(m_staMac->GetDevice(), m_apMac->GetDevice(), 0);
+
+    // Trace PSDUs passed to the PHY on all devices
+    for (uint32_t i = 0; i < devices.GetN(); ++i)
+    {
+        auto dev = DynamicCast<WifiNetDevice>(devices.Get(i));
+        for (uint8_t phyId = 0; phyId < dev->GetNPhys(); ++phyId)
+        {
+            dev->GetPhy(phyId)->TraceConnectWithoutContext(
+                "PhyTxPsduBegin",
+                MakeCallback(&BlockAckReqOnOtherLinkTest::Transmit, this)
+                    .Bind(dev->GetMac(), phyId));
+        }
+    }
+
+    // install packet socket on all nodes
+    PacketSocketHelper packetSocket;
+    packetSocket.Install(apNode);
+    packetSocket.Install(staNode);
+
+    // install a packet socket server on all nodes
+    for (uint32_t i = 0; i < NodeList::GetNNodes(); ++i)
+    {
+        PacketSocketAddress srvAddr;
+        auto device = DynamicCast<WifiNetDevice>(NodeList::GetNode(i)->GetDevice(0));
+        NS_TEST_ASSERT_MSG_NE(device, nullptr, "Expected a WifiNetDevice");
+        srvAddr.SetSingleDevice(device->GetIfIndex());
+        srvAddr.SetProtocol(1);
+
+        auto server = CreateObject<PacketSocketServer>();
+        server->SetLocal(srvAddr);
+        NodeList::GetNode(i)->AddApplication(server);
+        server->SetStartTime(Time{0});
+        server->SetStopTime(m_duration);
+    }
+
+    for (uint32_t nodeId = 0; nodeId < NodeList::GetNNodes(); ++nodeId)
+    {
+        Config::ConnectWithoutContext(
+            "/NodeList/" + std::to_string(nodeId) +
+                "/ApplicationList/*/$ns3::PacketSocketServer/Rx",
+            MakeCallback(&BlockAckReqOnOtherLinkTest::L7Receive, this).Bind(nodeId));
+    }
+
+    // set DL and UL packet socket addresses
+    m_dlSocket.SetSingleDevice(m_apMac->GetDevice()->GetIfIndex());
+    m_dlSocket.SetPhysicalAddress(m_staMac->GetDevice()->GetAddress());
+    m_dlSocket.SetProtocol(1);
+
+    m_ulSocket.SetSingleDevice(m_staMac->GetDevice()->GetIfIndex());
+    m_ulSocket.SetPhysicalAddress(m_apMac->GetDevice()->GetAddress());
+    m_ulSocket.SetProtocol(1);
+
+    // install error models
+    for (std::size_t phyId = 0; phyId < m_staMac->GetNLinks(); ++phyId)
+    {
+        m_staMac->GetDevice()->GetPhy(phyId)->SetPostReceptionErrorModel(m_staErrorModel);
+    }
+    for (std::size_t phyId = 0; phyId < m_apMac->GetNLinks(); ++phyId)
+    {
+        m_apMac->GetDevice()->GetPhy(phyId)->SetPostReceptionErrorModel(m_apErrorModel);
+    }
+}
+
+void
+BlockAckReqOnOtherLinkTest::L7Receive(uint32_t nodeId, Ptr<const Packet> p, const Address& addr)
+{
+    NS_LOG_INFO("Packet received by NODE " << nodeId << "\n");
+    ++m_rxPkts[nodeId];
+}
+
+void
+BlockAckReqOnOtherLinkTest::InsertEvents()
+{
+    m_apMac->GetDevice()->GetNode()->AddApplication(
+        GetApplication(WifiDirection::DOWNLINK, m_nPackets, 1000));
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetNMpdus(),
+                                  m_nPackets,
+                                  "Unexpected number of MPDUs in first A-MPDU");
+            m_1stDataLinkId = linkId;
+
+            // corrupt the first MPDU
+            m_staErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_BACKRESP,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_EQ(+linkId, +m_1stDataLinkId, "BlockAck sent on unexpected link");
+
+            const auto band = m_apMac->GetWifiPhy(linkId)->GetPhyBand();
+            const auto txDuration = WifiPhy::CalculateTxDuration(psdu, txVector, band);
+
+            m_staErrorModel->SetList({});
+
+            // corrupt the BlockAck
+            m_apErrorModel->SetList({psdu->GetPayload(0)->GetUid()});
+
+            // make sure that the backoff on the other link ends before the backoff that is started
+            // on this link upon BlockAck timeout
+            Simulator::Schedule(txDuration + TimeStep(1), [linkId, this] {
+                const linkId_t otherLinkId = linkId == 0 ? 1 : 0;
+                const auto acBe = m_apMac->GetQosTxop(AC_BE);
+                const auto backoffSlots = acBe->GetBackoffSlots(otherLinkId);
+                acBe->StartBackoffNow(backoffSlots + 1, linkId);
+            });
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_BACKREQ,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_NE(+linkId,
+                                  +m_1stDataLinkId,
+                                  "BlockAckReq sent on same link as first data frame");
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_CTL_BACKRESP,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            NS_TEST_EXPECT_MSG_NE(
+                +linkId,
+                +m_1stDataLinkId,
+                "BlockAck after BlockAckReq sent on same link as first data frame");
+        });
+
+    m_events.emplace_back(
+        WIFI_MAC_QOSDATA,
+        [=, this](Ptr<const WifiPsdu> psdu, const WifiTxVector& txVector, linkId_t linkId) {
+            // only one MPDU has been corrupted and needs to be retransmitted
+            NS_TEST_EXPECT_MSG_EQ(psdu->GetNMpdus(),
+                                  1,
+                                  "Unexpected number of MPDUs in second A-MPDU");
+        });
+
+    m_events.emplace_back(WIFI_MAC_CTL_ACK);
+}
+
+void
+BlockAckReqOnOtherLinkTest::DoRun()
+{
+    InsertEvents();
+
+    Simulator::Stop(m_duration);
+    Simulator::Run();
+
+    NS_TEST_EXPECT_MSG_EQ(m_events.empty(), true, "Not all events took place");
+
+    NS_TEST_EXPECT_MSG_EQ(m_rxPkts[0],
+                          m_nPackets,
+                          "Unexpected number of packets received by the non-AP STA");
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup wifi-test
+ * @ingroup tests
+ *
  * @brief Block Ack Test Suite
  */
 class BlockAckTestSuite : public TestSuite
@@ -2263,6 +2696,7 @@ BlockAckTestSuite::BlockAckTestSuite()
     AddTestCase(new BlockAckAggregationDisabledTest(true), TestCase::Duration::QUICK);
     AddTestCase(new OrigBlockAckWindowStalled(false), TestCase::Duration::QUICK);
     AddTestCase(new OrigBlockAckWindowStalled(true), TestCase::Duration::QUICK);
+    AddTestCase(new BlockAckReqOnOtherLinkTest, TestCase::Duration::QUICK);
 }
 
 static BlockAckTestSuite g_blockAckTestSuite; ///< the test suite
