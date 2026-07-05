@@ -444,7 +444,7 @@ PhyEntity::StartReceivePreamble(Ptr<const WifiPpdu> ppdu,
         NS_LOG_DEBUG("Packet reception stopped because transmitter has been switched off");
         if (endRx > (Simulator::Now() + m_state->GetDelayUntilIdle()))
         {
-            m_wifiPhy->SwitchMaybeToCcaBusy(ppdu);
+            m_wifiPhy->SwitchMaybeToCcaBusy();
         }
         DropPreambleEvent(ppdu, WifiPhyRxfailureReason::TRUNCATED_TX, endRx);
         return;
