@@ -84,10 +84,10 @@ class Simulator
      * which may have been set from the command line or through
      * the Config system.
      *
-     * As a side effect we also call LogSetTimePrinter() and
-     * LogSetNodePrinter() with the default implementations
-     * since we can't really do any logging until we have
-     * a SimulatorImpl and Scheduler.
+     * As a side effect we also call LogSetTimePrinter(),
+     * LogSetNodePrinter(), LogSetTimeSource() and LogSetContextSource()
+     * with the default implementations since we can't really do any
+     * logging until we have a SimulatorImpl and Scheduler.
 
      * @return The SimulatorImpl singleton.
      */

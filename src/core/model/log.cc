@@ -10,14 +10,19 @@
 #include "assert.h"
 #include "environment-variable.h"
 #include "fatal-error.h"
+#include "nstime.h"
+#include "simulator.h"
 #include "string.h"
+#include "time-span.h"
 
 #include <algorithm> // transform
-#include <ctype.h>   // toupper
+#include <charconv>
+#include <ctype.h> // toupper
 #include <iostream>
 #include <map>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -109,6 +114,68 @@ TimePrinter g_logTimePrinter = nullptr;
  * The Log NodePrinter.
  */
 NodePrinter g_logNodePrinter = nullptr;
+
+/**
+ * @ingroup logging
+ * The log filter simulation time source.
+ * This is private to the logging implementation.
+ */
+LogTimeSource g_logTimeSource = nullptr;
+/**
+ * @ingroup logging
+ * The log filter simulator context source.
+ * This is private to the logging implementation.
+ */
+LogContextSource g_logContextSource = nullptr;
+/**
+ * @ingroup logging
+ * Whether a time span or context filter is configured.
+ * Kept as a simple flag so LogNotFiltered() is trivially cheap when no
+ * filter is in use.
+ * This is private to the logging implementation.
+ */
+bool g_logFilterConfigured = false;
+
+/**
+ * @ingroup logging
+ * Log filter configuration.
+ * This is private to the logging implementation.
+ */
+struct LogFilterConfig
+{
+    bool timeSpan{false}; //!< Whether a time span is configured.
+    Time begin;           //!< Time span lower bound (inclusive).
+    Time end;             //!< Time span upper bound (inclusive).
+    /** Context id ranges (inclusive bounds); single ids have equal bounds. */
+    std::vector<std::pair<uint32_t, uint32_t>> contexts;
+};
+
+/**
+ * @ingroup logging
+ * Get the log filter configuration, constructed on first use so no
+ * Time objects are created during static initialization.
+ * This is private to the logging implementation.
+ *
+ * @return The log filter configuration.
+ */
+LogFilterConfig&
+GetLogFilterConfig()
+{
+    static LogFilterConfig config;
+    return config;
+}
+
+/**
+ * @ingroup logging
+ * Recompute \c g_logFilterConfigured from the filter configuration.
+ * This is private to the logging implementation.
+ */
+void
+UpdateLogFilterConfigured()
+{
+    const auto& config = GetLogFilterConfig();
+    g_logFilterConfigured = config.timeSpan || !config.contexts.empty();
+}
 
 /**
  * @ingroup logging
@@ -641,6 +708,196 @@ ComponentExists(std::string componentName)
 
 /**
  * @ingroup logging
+ * Parse a single context id for the log context filter.
+ * This is private to the logging implementation.
+ *
+ * @param [in] item The context id string.
+ * @param [in] contexts The full filter specification, for error messages.
+ * @return The context id.
+ */
+uint32_t
+ParseContextId(std::string_view item, std::string_view contexts)
+{
+    uint32_t id{};
+    auto [ptr, ec] = std::from_chars(item.data(), item.data() + item.size(), id);
+    if (ec != std::errc() || ptr != item.data() + item.size())
+    {
+        NS_FATAL_ERROR("Invalid context id \"" << item << "\" in log context filter \"" << contexts
+                                               << "\"");
+    }
+    return id;
+}
+
+/**
+ * @ingroup logging
+ * Parse a log context filter: a comma-separated list of context ids,
+ * `[min-max]` ranges, and `-1` (no context).  An empty string clears
+ * the filter.
+ * This is private to the logging implementation.
+ *
+ * @param [in] contexts The context filter specification.
+ */
+void
+ParseContextFilter(const std::string& contexts)
+{
+    auto& config = GetLogFilterConfig();
+    config.contexts.clear();
+    if (!contexts.empty())
+    {
+        for (const auto& item : SplitString(contexts, ","))
+        {
+            if (item == "-1")
+            {
+                config.contexts.emplace_back(Simulator::NO_CONTEXT, Simulator::NO_CONTEXT);
+            }
+            else if (item.size() > 1 && item.front() == '[' && item.back() == ']')
+            {
+                auto inner = std::string_view{item}.substr(1, item.size() - 2);
+                auto dash = inner.find('-');
+                if (dash == std::string_view::npos)
+                {
+                    NS_FATAL_ERROR("Invalid context range \""
+                                   << item << "\" in log context filter \"" << contexts
+                                   << "\": expected '[min-max]'");
+                }
+                uint32_t min = ParseContextId(inner.substr(0, dash), contexts);
+                uint32_t max = ParseContextId(inner.substr(dash + 1), contexts);
+                if (min > max)
+                {
+                    NS_FATAL_ERROR("Invalid context range \""
+                                   << item << "\" in log context filter \"" << contexts
+                                   << "\": min is greater than max");
+                }
+                config.contexts.emplace_back(min, max);
+            }
+            else
+            {
+                uint32_t id = ParseContextId(item, contexts);
+                config.contexts.emplace_back(id, id);
+            }
+        }
+    }
+    UpdateLogFilterConfigured();
+}
+
+} // unnamed namespace
+
+void
+LogSetTimeSpan(const Time& begin, const Time& end)
+{
+    if (begin > end)
+    {
+        NS_FATAL_ERROR("Invalid log time span: begin " << begin << " is later than end " << end);
+    }
+    auto& config = GetLogFilterConfig();
+    config.begin = begin;
+    config.end = end;
+    config.timeSpan = true;
+    UpdateLogFilterConfigured();
+}
+
+void
+LogSetTimeSpan(const TimeSpan& span)
+{
+    // TimeSpan checks begin <= end only with asserts enabled
+    LogSetTimeSpan(span.Begin(), span.End());
+}
+
+void
+LogSetTimeSpan(const std::string& span)
+{
+    auto trim = [](std::string_view s) -> std::string_view {
+        auto first = s.find_first_not_of(" \t");
+        if (first == std::string_view::npos)
+        {
+            return {};
+        }
+        return s.substr(first, s.find_last_not_of(" \t") - first + 1);
+    };
+    auto clear = []() {
+        GetLogFilterConfig().timeSpan = false;
+        UpdateLogFilterConfigured();
+    };
+
+    auto value = trim(span);
+    // Not an error: an empty value (e.g., "TimeSpan=" in NS_LOG) removes the filter
+    if (value.empty())
+    {
+        clear();
+        return;
+    }
+    auto comma = value.find(',');
+    if (value.front() != '{' || value.back() != '}' || comma == std::string_view::npos ||
+        value.find(',', comma + 1) != std::string_view::npos)
+    {
+        NS_FATAL_ERROR("Invalid log time span \"" << span << "\": expected '{begin,end}'");
+    }
+    auto beginStr = trim(value.substr(1, comma - 1));
+    auto endStr = trim(value.substr(comma + 1, value.size() - comma - 2));
+    // "{,}" is open on both sides, which is equivalent to no filter
+    if (beginStr.empty() && endStr.empty())
+    {
+        clear();
+        return;
+    }
+    // An empty bound leaves that side of the span open
+    LogSetTimeSpan(beginStr.empty() ? Time::Min() : Time(std::string{beginStr}),
+                   endStr.empty() ? Time::Max() : Time(std::string{endStr}));
+}
+
+void
+LogSetContextFilter(const std::string& contexts)
+{
+    ParseContextFilter(contexts);
+}
+
+void
+LogSetTimeSource(LogTimeSource timeSource)
+{
+    g_logTimeSource = timeSource;
+}
+
+void
+LogSetContextSource(LogContextSource contextSource)
+{
+    g_logContextSource = contextSource;
+}
+
+bool
+LogNotFiltered()
+{
+    if (!g_logFilterConfigured)
+    {
+        return true;
+    }
+    const auto& config = GetLogFilterConfig();
+    if (config.timeSpan && g_logTimeSource)
+    {
+        Time now = (*g_logTimeSource)();
+        if (now < config.begin || now > config.end)
+        {
+            return false;
+        }
+    }
+    if (!config.contexts.empty() && g_logContextSource)
+    {
+        uint32_t context = (*g_logContextSource)();
+        auto inRange = [context](const auto& range) {
+            return context >= range.first && context <= range.second;
+        };
+        if (std::none_of(config.contexts.begin(), config.contexts.end(), inRange))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace
+{
+
+/**
+ * @ingroup logging
  * Parse the \c NS_LOG environment variable.
  * This is private to the logging implementation.
  */
@@ -651,6 +908,17 @@ CheckEnvironmentVariables()
 
     for (auto& [component, value] : dict)
     {
+        // Global filter tokens; an empty value installs no filter
+        if (component == "TimeSpan")
+        {
+            LogSetTimeSpan(value);
+            continue;
+        }
+        if (component == "ContextId")
+        {
+            ParseContextFilter(value);
+            continue;
+        }
         if (component != "*" && component != "***" && !ComponentExists(component))
         {
             NS_LOG_UNCOND("Invalid or unregistered component name \"" << component << "\"");

@@ -16,6 +16,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 
 ### New API
 
+* (core) Logging output can now be restricted to a simulation time span and/or to a set of simulator contexts (node ids). The filters are configured with new global `NS_LOG` tokens (e.g., `NS_LOG="TimeSpan={1.2s,1.5s}:ContextId=0,[2-4],6:PacketSink"`) or programmatically via `LogSetTimeSpan()` and `LogSetContextFilter()`.
 * (network) Added `Ipv4Address::IsDocumentation()` to recognize the three IPv4 documentation prefixes reserved by RFC 5737.
 * (internet) Added `Ipv4AddressHelper::AddAllocated()` and `Ipv6AddressHelper::AddAllocated()`, which register a single address as allocated, replacing `Ipv[4,6]AddressGenerator::AddAllocated()`.
 * (internet) Added `Ipv4AddressHelper::IsAddressAllocated()` and `Ipv6AddressHelper::IsAddressAllocated()`, which tell whether an address has been allocated by an address helper of the simulation, replacing `Ipv[4,6]AddressGenerator::IsAddressAllocated()`.

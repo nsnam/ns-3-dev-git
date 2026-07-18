@@ -73,6 +73,26 @@
  * \c NS_LOG='*=level_all|prefix' would enable all log levels and prefix all
  * prints with the component and function names.
  *
+ * Two global filter tokens may also be included in \c NS_LOG.
+ * A `TimeSpan=` token restricts all logging output to simulation times
+ * between \c begin and \c end (inclusive), using the TimeSpan syntax
+ * `{begin,end}`; either bound may be left empty for an open-ended span:
+ * @code
+ *   $ NS_LOG="TimeSpan={1.2s,1.5s}:PacketSink:PointToPointChannel" ./ns3 run ...
+ * @endcode
+ * A `ContextId=` token restricts all logging output to the listed
+ * simulator contexts (node ids), given as a comma-separated list of
+ * integers and `[min-max]` ranges; the value `-1` selects log statements
+ * executed outside of any simulator context, such as during topology
+ * setup:
+ * @code
+ *   $ NS_LOG="ContextId=0,[2-4],6:PacketSink:PointToPointChannel" ./ns3 run ...
+ * @endcode
+ * These filters apply globally, to all enabled log components, and take
+ * effect once the simulator implementation exists.  An empty value for
+ * either token installs no filter.  They can also be configured
+ * programmatically; see LogSetTimeSpan() and LogSetContextFilter().
+ *
  * A note on NS_LOG_FUNCTION() and NS_LOG_FUNCTION_NOARGS():
  * generally, use of (at least) NS_LOG_FUNCTION(this) is preferred,
  * with the any function parameters added:
@@ -319,6 +339,112 @@ void LogSetNodePrinter(NodePrinter np);
  * @returns The current LogNodePrinter function.
  */
 NodePrinter LogGetNodePrinter();
+
+class Time;
+class TimeSpan;
+
+/**
+ * Function signature for a source of the current simulation time,
+ * used by the log filter.
+ *
+ * @see LogSetTimeSource()
+ */
+using LogTimeSource = Time (*)();
+
+/**
+ * Function signature for a source of the current simulator context,
+ * used by the log filter.
+ *
+ * @see LogSetContextSource()
+ */
+using LogContextSource = uint32_t (*)();
+
+/**
+ * @name Log filtering
+ *
+ * Restrict all logging output to a simulation time span, and/or a set
+ * of simulator contexts (node ids).
+ *
+ * These filters apply globally, to all enabled log components, and take
+ * effect once the simulator implementation exists.  They are the same
+ * filters installed by the `TimeSpan=` and `ContextId=` tokens of the
+ * \c NS_LOG environment variable.
+ * @{
+ */
+/**
+ * Restrict all logging output to a simulation time span.
+ *
+ * Only log statements executing at simulation times within the span
+ * (bounds inclusive) are emitted.  Each call replaces any previously
+ * configured span.
+ *
+ * @param [in] span The time span.
+ */
+void LogSetTimeSpan(const TimeSpan& span);
+/**
+ * @copybrief LogSetTimeSpan(const TimeSpan&)
+ *
+ * @param [in] begin The lower bound (inclusive) of the time span.
+ * @param [in] end The upper bound (inclusive) of the time span.
+ */
+void LogSetTimeSpan(const Time& begin, const Time& end);
+/**
+ * @copybrief LogSetTimeSpan(const TimeSpan&)
+ *
+ * The span is given in the TimeSpan syntax `{begin,end}`, e.g.
+ * "{1.2s,1.5s}".  Either bound may be left empty for an open-ended span,
+ * e.g. "{1.2s,}" or "{,1.5s}".  An empty string, or "{,}", removes the
+ * time span filter.
+ *
+ * @param [in] span The time span specification.
+ */
+void LogSetTimeSpan(const std::string& span);
+/**
+ * Restrict all logging output to a set of simulator contexts (node ids),
+ * given as a comma-separated list of context ids and `[min-max]` ranges,
+ * e.g. "0,[2-4],6".  The value `-1` selects log statements executed
+ * outside of any simulator context, such as during topology setup.  An
+ * empty string removes the context filter.
+ *
+ * @param [in] contexts The context filter specification.
+ */
+void LogSetContextFilter(const std::string& contexts);
+/** @} */
+
+/**
+ * Check whether the current log statement passes the time span and
+ * context filters.
+ *
+ * Called by the NS_LOG_* macros before the log message is evaluated,
+ * so suppressed statements cost no more than this check.
+ *
+ * @return \c true if the current log statement should be emitted.
+ */
+bool LogNotFiltered();
+
+/**
+ * Set the source of the current simulation time used by the log filter.
+ *
+ * @internal
+ * Called by the simulator at the same points where the time and node
+ * printers are registered; the indirection avoids calling into the
+ * simulator before its implementation exists.
+ * @endinternal
+ *
+ * @param [in] timeSource The simulation time source, or nullptr.
+ */
+void LogSetTimeSource(LogTimeSource timeSource);
+
+/**
+ * Set the source of the current simulator context used by the log filter.
+ *
+ * @internal
+ * Called by the simulator alongside LogSetTimeSource().
+ * @endinternal
+ *
+ * @param [in] contextSource The simulator context source, or nullptr.
+ */
+void LogSetContextSource(LogContextSource contextSource);
 
 /**
  * A single log component configuration.

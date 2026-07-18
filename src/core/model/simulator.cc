@@ -117,6 +117,8 @@ GetImpl()
         //
         LogSetTimePrinter(&DefaultTimePrinter);
         LogSetNodePrinter(&DefaultNodePrinter);
+        LogSetTimeSource(&Simulator::Now);
+        LogSetContextSource(&Simulator::GetContext);
     }
     return *pimpl;
 }
@@ -138,6 +140,8 @@ Simulator::Destroy()
      */
     LogSetTimePrinter(nullptr);
     LogSetNodePrinter(nullptr);
+    LogSetTimeSource(nullptr);
+    LogSetContextSource(nullptr);
     (*pimpl)->Destroy();
     (*pimpl)->Unref();
     *pimpl = nullptr;
@@ -350,6 +354,8 @@ Simulator::SetImplementation(Ptr<SimulatorImpl> impl)
     //
     LogSetTimePrinter(&DefaultTimePrinter);
     LogSetNodePrinter(&DefaultNodePrinter);
+    LogSetTimeSource(&Simulator::Now);
+    LogSetContextSource(&Simulator::GetContext);
 }
 
 Ptr<SimulatorImpl>
