@@ -95,17 +95,20 @@ const std::map<ns3::LogLevel, std::string> LOG_LEVEL_LABELS = {[]() {
 namespace ns3
 {
 
+namespace
+{
+
 /**
  * @ingroup logging
  * The Log TimePrinter.
  * This is private to the logging implementation.
  */
-static TimePrinter g_logTimePrinter = nullptr;
+TimePrinter g_logTimePrinter = nullptr;
 /**
  * @ingroup logging
  * The Log NodePrinter.
  */
-static NodePrinter g_logNodePrinter = nullptr;
+NodePrinter g_logNodePrinter = nullptr;
 
 /**
  * @ingroup logging
@@ -128,7 +131,9 @@ class PrintList
  * Invoke handler for \c print-list in NS_LOG environment variable.
  * This is private to the logging implementation.
  */
-static PrintList g_printList;
+PrintList g_printList;
+
+} // unnamed namespace
 
 /* static */
 LogComponent::ComponentList*
@@ -615,6 +620,9 @@ LogComponentPrintList()
     }
 }
 
+namespace
+{
+
 /**
  * @ingroup logging
  * Check if a log component exists.
@@ -623,7 +631,7 @@ LogComponentPrintList()
  * @param [in] componentName The putative log component name.
  * @returns \c true if \c componentName exists.
  */
-static bool
+bool
 ComponentExists(std::string componentName)
 {
     LogComponent::ComponentList* components = LogComponent::GetComponentList();
@@ -636,7 +644,7 @@ ComponentExists(std::string componentName)
  * Parse the \c NS_LOG environment variable.
  * This is private to the logging implementation.
  */
-static void
+void
 CheckEnvironmentVariables()
 {
     auto dict = EnvironmentVariable::GetDictionary("NS_LOG", ":")->GetStore();
@@ -678,6 +686,8 @@ CheckEnvironmentVariables()
         }
     }
 }
+
+} // unnamed namespace
 
 void
 LogSetTimePrinter(TimePrinter printer)
