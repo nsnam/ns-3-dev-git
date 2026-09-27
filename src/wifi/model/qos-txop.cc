@@ -360,7 +360,7 @@ QosTxop::PeekNextSequenceNumberFor(const WifiMacHeader* hdr)
 }
 
 bool
-QosTxop::IsQosOldPacket(Ptr<const WifiMpdu> mpdu)
+QosTxop::IsQosOldPacket(Ptr<const WifiMpdu> mpdu) const
 {
     NS_LOG_FUNCTION(this << *mpdu);
 
@@ -369,15 +369,16 @@ QosTxop::IsQosOldPacket(Ptr<const WifiMpdu> mpdu)
         return false;
     }
 
-    Mac48Address recipient = mpdu->GetHeader().GetAddr1();
-    uint8_t tid = mpdu->GetHeader().GetQosTid();
+    const auto recipient = mpdu->GetHeader().GetAddr1();
+    const auto recipientMld = m_mac->GetMldAddress(recipient).value_or(recipient);
+    const auto tid = mpdu->GetHeader().GetQosTid();
 
     if (!m_mac->GetBaAgreementEstablishedAsOriginator(recipient, tid))
     {
         return false;
     }
 
-    return QosUtilsIsOldPacket(GetBaStartingSequence(recipient, tid),
+    return QosUtilsIsOldPacket(GetBaStartingSequence(recipientMld, tid),
                                mpdu->GetHeader().GetSequenceNumber());
 }
 

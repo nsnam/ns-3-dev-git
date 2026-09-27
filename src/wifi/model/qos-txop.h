@@ -299,6 +299,16 @@ class WIFI_EXPORT QosTxop : public Txop
     void AssignSequenceNumber(Ptr<WifiMpdu> mpdu) const;
 
     /**
+     * Check if the given MPDU is to be considered old according to the current
+     * starting sequence number of the transmit window, provided that a block ack
+     * agreement has been established with the recipient for the given TID.
+     *
+     * @param mpdu the given MPDU
+     * @return true if the MPDU is to be considered old, false otherwise
+     */
+    bool IsQosOldPacket(Ptr<const WifiMpdu> mpdu) const;
+
+    /**
      * Get the value for the Queue Size subfield of the QoS Control field of a
      * QoS data frame of the given TID and addressed to the given receiver.
      *
@@ -437,16 +447,6 @@ class WIFI_EXPORT QosTxop : public Txop
     friend class AggregationCapableTransmissionListener;
 
     std::unique_ptr<LinkEntity> CreateLinkEntity() const override;
-
-    /**
-     * Check if the given MPDU is to be considered old according to the current
-     * starting sequence number of the transmit window, provided that a block ack
-     * agreement has been established with the recipient for the given TID.
-     *
-     * @param mpdu the given MPDU
-     * @return true if the MPDU is to be considered old, false otherwise
-     */
-    bool IsQosOldPacket(Ptr<const WifiMpdu> mpdu);
 
     AcIndex m_ac;                     //!< the access category
     Ptr<BlockAckManager> m_baManager; //!< the block ack manager
