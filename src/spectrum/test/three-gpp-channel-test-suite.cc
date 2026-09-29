@@ -2959,6 +2959,108 @@ ThreeGppUmaClusterDelaySpreadTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * Test the removal of the weak clusters of TR 38.901 Sec. 7.5 Step 6. The
+ * clusters more than 25 dB below the strongest one are removed, except for the
+ * first cluster of the links with a LOS ray: the LOS ray is added to it, so it
+ * must arrive with the zero delay of that cluster.
+ */
+class ThreeGppWeakClusterRemovalTest : public TestCase
+{
+  public:
+    ThreeGppWeakClusterRemovalTest()
+        : TestCase("Check that the first cluster of a LOS link is kept")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /// Channel model exposing the removal of the weak clusters
+    class ProbeModel : public ThreeGppChannelModel
+    {
+      public:
+        using ThreeGppChannelModel::RemoveWeakClusters;
+    };
+
+    const uint32_t m_numLinks{2000}; ///< number of Indoor-Office LOS links
+};
+
+void
+ThreeGppWeakClusterRemovalTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    // The first and the third clusters are 30 dB below the second one
+    using DoubleVector = MatrixBasedChannelModel::DoubleVector;
+    const DoubleVector powers{0.001, 1, 0.001, 0.1};
+    const DoubleVector delays{0, 10e-9, 20e-9, 30e-9};
+    const double kFactor = 0;
+    auto table = Create<ThreeGppChannelModel::ParamsTable>();
+    table->m_numOfCluster = powers.size();
+    auto probe = CreateObject<ProbeModel>();
+    for (const auto condition : {ChannelCondition::LOS, ChannelCondition::NLOS})
+    {
+        const bool los = condition == ChannelCondition::LOS;
+        auto clusterPowers = powers;
+        auto clusterDelays = delays;
+        double powerMax = 0;
+        const auto powersForAngles = probe->RemoveWeakClusters(&clusterPowers,
+                                                               &clusterDelays,
+                                                               condition,
+                                                               table,
+                                                               kFactor,
+                                                               &powerMax);
+        const auto expectedDelays = los ? DoubleVector{delays[0], delays[1], delays[3]}
+                                        : DoubleVector{delays[1], delays[3]};
+        const auto expectedPowers = los ? DoubleVector{powers[0], powers[1], powers[3]}
+                                        : DoubleVector{powers[1], powers[3]};
+        NS_TEST_EXPECT_MSG_EQ((clusterDelays == expectedDelays), true, condition << " delays");
+        NS_TEST_EXPECT_MSG_EQ((clusterPowers == expectedPowers), true, condition << " powers");
+        NS_TEST_EXPECT_MSG_EQ(powersForAngles.size(),
+                              expectedPowers.size(),
+                              condition << " powers for the angles");
+    }
+
+    // The per cluster shadowing of the Indoor-Office LOS links has the largest
+    // deviation (6 dB), so the first cluster of some of them is weak
+    auto channelModel = CreateObject<ThreeGppChannelModel>();
+    channelModel->SetAttribute("Scenario", StringValue("InH-OfficeOpen"));
+    channelModel->SetAttribute("Frequency", DoubleValue(6e9));
+    channelModel->SetAttribute("ChannelConditionModel",
+                               PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+    channelModel->AssignStreams(1);
+    ObjectFactory antennaFactory("ns3::UniformPlanarArray");
+    antennaFactory.Set("NumColumns", UintegerValue(1));
+    antennaFactory.Set("NumRows", UintegerValue(1));
+    auto siteAntenna = antennaFactory.Create<PhasedArrayModel>();
+    auto utAntenna = antennaFactory.Create<PhasedArrayModel>();
+    NodeContainer site(1);
+    auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+    siteMob->SetPosition(Vector(0, 0, 3));
+    site.Get(0)->AggregateObject(siteMob);
+    NodeContainer uts(m_numLinks);
+    uint32_t numWeak = 0;
+    for (auto it = uts.Begin(); it != uts.End(); ++it)
+    {
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(20, 0, 1));
+        (*it)->AggregateObject(utMob);
+        channelModel->GetChannel(siteMob, utMob, siteAntenna, utAntenna);
+        const auto params = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+            channelModel->GetParams(siteMob, utMob));
+        NS_TEST_EXPECT_MSG_EQ(params->m_delay[0], 0, "The LOS ray has an excess delay");
+        const auto& power = params->m_clusterPower;
+        numWeak += power[0] < std::pow(10, -2.5) * *std::max_element(power.begin(), power.end());
+    }
+    NS_TEST_EXPECT_MSG_GT(numWeak, 0, "No link with a weak first cluster");
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * Test case that the fixed ray-to-subcluster mapping of the two strongest
  * clusters follows Table 7.5-5 of 3GPP TR 38.901: sub-cluster 2 holds rays
  * 9-12, 17, 18 and sub-cluster 3 rays 13-16 (1-based ray numbers).
@@ -3512,6 +3614,7 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
     AddTestCase(new ThreeGppUmiZsdHeightTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppSubClusterMappingTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppLosBlockageAttenuationTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppWeakClusterRemovalTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppXprDistributionTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUmaClusterDelaySpreadTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppSpectrumPropagationLossModelTest(4, 4, 1, 1),
@@ -3638,10 +3741,10 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
      *  Bearing angle is configured to point one toward the other.
      *  When polarization slant angles are 0 and 0 at TX and RX,
      *  we expect the strongest cluster to be similar to the following matrix:
-     *   (2.5,-4.7)  (2.5,-4.7)   (0,0)     (0,0)
-     *   (2.5,-4.7)  (2.5,-4.7)   (0,0)     (0,0)
-     *   (0,0)   (0,0)    (-2.4,4)    (-2.4,4)
-     *   (0,0)   (0,0)    (-2.4,4)    (-2.4,4)
+     *   (2.7,-4.7)  (2.7,-4.7)   (0,0)     (0,0)
+     *   (2.7,-4.7)  (2.7,-4.7)   (0,0)     (0,0)
+     *   (0,0)   (0,0)    (-2.6,4.4)    (-2.6,4.4)
+     *   (0,0)   (0,0)    (-2.6,4.4)    (-2.6,4.4)
      */
     AddTestCase(new ThreeGppMimoPolarizationTest(
                     "Not face-to-face. Different heights. 0 and 0 pol. slant angles.",
@@ -3649,22 +3752,22 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
                     MimoPolarizationAntennaParams(false, 0, 0),
                     Vector{30, 0, 3},
                     MimoPolarizationAntennaParams(false, 0, M_PI),
-                    {{2.5, -4.7},
-                     {2.5, -4.7},
+                    {{2.7, -4.7},
+                     {2.7, -4.7},
                      0,
                      0,
-                     {2.5, -4.7},
-                     {2.5, -4.7},
+                     {2.7, -4.7},
+                     {2.7, -4.7},
                      0,
                      0,
                      0,
                      0,
-                     {-2.4, 4},
-                     {-2.4, 4},
+                     {-2.6, 4.4},
+                     {-2.6, 4.4},
                      0,
                      0,
-                     {-2.4, 4},
-                     {-2.4, 4}},
+                     {-2.6, 4.4},
+                     {-2.6, 4.4}},
                     0.5),
                 TestCase::Duration::QUICK);
 }
