@@ -1147,7 +1147,7 @@ static const std::unordered_map<int, double> cNlosTablePhi = {
     {11, 1.123},
     {12, 1.146},
     {14, 1.190},
-    {15, 1.221},
+    {15, 1.211},
     {16, 1.226},
     {19, 1.273},
     {20, 1.289},
@@ -1368,6 +1368,13 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
     // hBS = max (height (a), height (b))
     double hUT = std::min(aMob->GetPosition().z, bMob->GetPosition().z);
     double hBS = std::max(aMob->GetPosition().z, bMob->GetPosition().z);
+    // UMi UTs can be above the BS, which is then the end at the BS height of
+    // the scenario, as in ThreeGppUmiStreetCanyonPropagationLossModel
+    const double umiBsHeight = 10.0;
+    if (m_scenario == "UMi-StreetCanyon" && hUT == umiBsHeight)
+    {
+        std::swap(hUT, hBS);
+    }
 
     double distance2D = sqrt(pow(aMob->GetPosition().x - bMob->GetPosition().x, 2) +
                              pow(aMob->GetPosition().y - bMob->GetPosition().y, 2));
@@ -1399,9 +1406,9 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_sigLgASA = 0.24;
             table3gpp->m_uLgZSA = 0.47;
             table3gpp->m_sigLgZSA = 0.40;
-            table3gpp->m_uLgZSD = 0.34;
-            table3gpp->m_sigLgZSD =
+            table3gpp->m_uLgZSD =
                 std::max(-1.0, -0.17 * (distance2D / 1000.0) - 0.01 * (hUT - 1.5) + 0.22);
+            table3gpp->m_sigLgZSD = 0.34;
             table3gpp->m_offsetZOD = 0;
             table3gpp->m_cDS = 3.91e-9;
             table3gpp->m_cASD = 2;
@@ -1439,7 +1446,9 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_uLgZSD =
                 std::max(-1.0, -0.19 * (distance2D / 1000.0) - 0.01 * (hUT - 1.5) + 0.28);
             table3gpp->m_sigLgZSD = 0.30;
-            table3gpp->m_offsetZOD = atan((35 - 3.5) / distance2D) - atan((35 - 1.5) / distance2D);
+            // Table 7.5-9 gives the offset through arctangents, in radians
+            table3gpp->m_offsetZOD =
+                RadiansToDegrees(atan((35 - 3.5) / distance2D) - atan((35 - 1.5) / distance2D));
             table3gpp->m_cDS = 3.91e-9;
             table3gpp->m_cASD = 2;
             table3gpp->m_cASA = 3;
@@ -1476,7 +1485,9 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_uLgZSD =
                 std::max(-1.0, -0.19 * (distance2D / 1000.0) - 0.01 * (hUT - 1.5) + 0.28);
             table3gpp->m_sigLgZSD = 0.30;
-            table3gpp->m_offsetZOD = atan((35 - 3.5) / distance2D) - atan((35 - 1.5) / distance2D);
+            // Table 7.5-9 gives the offset through arctangents, in radians
+            table3gpp->m_offsetZOD =
+                RadiansToDegrees(atan((35 - 3.5) / distance2D) - atan((35 - 1.5) / distance2D));
             table3gpp->m_cDS = 3.91e-9;
             table3gpp->m_cASD = 2;
             table3gpp->m_cASA = 3;
@@ -1501,13 +1512,17 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
     }
     else if (m_scenario == "UMa")
     {
+        // TR 38.901 Table 7.5-6 note 6 and Table 7.5-7 note 4: below 6 GHz, the
+        // frequency-dependent LSPs and ZOD offset use fc = 6 GHz. The cluster DS is
+        // not an LSP, so it uses the carrier frequency.
+        const double fcLspGHz = std::max(fcGHz, 6.0);
         if (los && !o2i)
         {
             table3gpp->m_numOfCluster = 12;
             table3gpp->m_raysPerCluster = 20;
-            table3gpp->m_uLgDS = -6.955 - 0.0963 * log10(fcGHz);
+            table3gpp->m_uLgDS = -6.955 - 0.0963 * log10(fcLspGHz);
             table3gpp->m_sigLgDS = 0.66;
-            table3gpp->m_uLgASD = 1.06 + 0.1114 * log10(fcGHz);
+            table3gpp->m_uLgASD = 1.06 + 0.1114 * log10(fcLspGHz);
             table3gpp->m_sigLgASD = 0.28;
             table3gpp->m_uLgASA = 1.81;
             table3gpp->m_sigLgASA = 0.20;
@@ -1542,24 +1557,26 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
         {
             double uLgZSD = std::max(-0.5, -2.1 * distance2D / 1000.0 - 0.01 * (hUT - 1.5) + 0.9);
 
-            double afc = 0.208 * log10(fcGHz) - 0.782;
+            double afc = 0.208 * log10(fcLspGHz) - 0.782;
             double bfc = 25;
-            double cfc = -0.13 * log10(fcGHz) + 2.03;
-            double efc = 7.66 * log10(fcGHz) - 5.96;
+            double cfc = -0.13 * log10(fcLspGHz) + 2.03;
+            double efc = 7.66 * log10(fcLspGHz) - 5.96;
 
-            double offsetZOD = efc - std::pow(10, afc * log10(std::max(bfc, distance2D)) + cfc);
+            double offsetZOD =
+                efc -
+                std::pow(10, afc * log10(std::max(bfc, distance2D)) + cfc - 0.07 * (hUT - 1.5));
 
             if (!los && !o2i)
             {
                 table3gpp->m_numOfCluster = 20;
                 table3gpp->m_raysPerCluster = 20;
-                table3gpp->m_uLgDS = -6.28 - 0.204 * log10(fcGHz);
+                table3gpp->m_uLgDS = -6.28 - 0.204 * log10(fcLspGHz);
                 table3gpp->m_sigLgDS = 0.39;
-                table3gpp->m_uLgASD = 1.5 - 0.1144 * log10(fcGHz);
+                table3gpp->m_uLgASD = 1.5 - 0.1144 * log10(fcLspGHz);
                 table3gpp->m_sigLgASD = 0.28;
-                table3gpp->m_uLgASA = 2.08 - 0.27 * log10(fcGHz);
+                table3gpp->m_uLgASA = 2.08 - 0.27 * log10(fcLspGHz);
                 table3gpp->m_sigLgASA = 0.11;
-                table3gpp->m_uLgZSA = -0.3236 * log10(fcGHz) + 1.512;
+                table3gpp->m_uLgZSA = -0.3236 * log10(fcLspGHz) + 1.512;
                 table3gpp->m_sigLgZSA = 0.16;
                 table3gpp->m_uLgZSD = uLgZSD;
                 table3gpp->m_sigLgZSD = 0.49;
@@ -1597,9 +1614,13 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 table3gpp->m_sigLgASA = 0.16;
                 table3gpp->m_uLgZSA = 1.01;
                 table3gpp->m_sigLgZSA = 0.43;
-                table3gpp->m_uLgZSD = uLgZSD;
-                table3gpp->m_sigLgZSD = 0.49;
-                table3gpp->m_offsetZOD = offsetZOD;
+                // Table 7.5-7 note 5: the ZSD parameters of an O2I link are those of
+                // the LOS state of its outdoor part.
+                table3gpp->m_uLgZSD =
+                    los ? std::max(-0.5, -2.1 * distance2D / 1000.0 - 0.01 * (hUT - 1.5) + 0.75)
+                        : uLgZSD;
+                table3gpp->m_sigLgZSD = los ? 0.40 : 0.49;
+                table3gpp->m_offsetZOD = los ? 0 : offsetZOD;
                 table3gpp->m_cDS = 11e-9;
                 table3gpp->m_cASD = 5;
                 table3gpp->m_cASA = 8;
@@ -1625,18 +1646,21 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
     }
     else if (m_scenario == "UMi-StreetCanyon")
     {
+        // TR 38.901 Table 7.5-6 note 7: below 2 GHz, the frequency-dependent
+        // parameters use fc = 2 GHz.
+        const double fcLspGHz = std::max(fcGHz, 2.0);
         if (los && !o2i)
         {
             table3gpp->m_numOfCluster = 12;
             table3gpp->m_raysPerCluster = 20;
-            table3gpp->m_uLgDS = -0.24 * log10(1 + fcGHz) - 7.14;
+            table3gpp->m_uLgDS = -0.24 * log10(1 + fcLspGHz) - 7.14;
             table3gpp->m_sigLgDS = 0.38;
-            table3gpp->m_uLgASD = -0.05 * log10(1 + fcGHz) + 1.21;
+            table3gpp->m_uLgASD = -0.05 * log10(1 + fcLspGHz) + 1.21;
             table3gpp->m_sigLgASD = 0.41;
-            table3gpp->m_uLgASA = -0.08 * log10(1 + fcGHz) + 1.73;
-            table3gpp->m_sigLgASA = 0.014 * log10(1 + fcGHz) + 0.28;
-            table3gpp->m_uLgZSA = -0.1 * log10(1 + fcGHz) + 0.73;
-            table3gpp->m_sigLgZSA = -0.04 * log10(1 + fcGHz) + 0.34;
+            table3gpp->m_uLgASA = -0.08 * log10(1 + fcLspGHz) + 1.73;
+            table3gpp->m_sigLgASA = 0.014 * log10(1 + fcLspGHz) + 0.28;
+            table3gpp->m_uLgZSA = -0.1 * log10(1 + fcLspGHz) + 0.73;
+            table3gpp->m_sigLgZSA = -0.04 * log10(1 + fcLspGHz) + 0.34;
             table3gpp->m_uLgZSD =
                 std::max(-0.21, -14.8 * distance2D / 1000.0 + 0.01 * std::abs(hUT - hBS) + 0.83);
             table3gpp->m_sigLgZSD = 0.35;
@@ -1671,14 +1695,14 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             {
                 table3gpp->m_numOfCluster = 19;
                 table3gpp->m_raysPerCluster = 20;
-                table3gpp->m_uLgDS = -0.24 * log10(1 + fcGHz) - 6.83;
-                table3gpp->m_sigLgDS = 0.16 * log10(1 + fcGHz) + 0.28;
-                table3gpp->m_uLgASD = -0.23 * log10(1 + fcGHz) + 1.53;
-                table3gpp->m_sigLgASD = 0.11 * log10(1 + fcGHz) + 0.33;
-                table3gpp->m_uLgASA = -0.08 * log10(1 + fcGHz) + 1.81;
-                table3gpp->m_sigLgASA = 0.05 * log10(1 + fcGHz) + 0.3;
-                table3gpp->m_uLgZSA = -0.04 * log10(1 + fcGHz) + 0.92;
-                table3gpp->m_sigLgZSA = -0.07 * log10(1 + fcGHz) + 0.41;
+                table3gpp->m_uLgDS = -0.24 * log10(1 + fcLspGHz) - 6.83;
+                table3gpp->m_sigLgDS = 0.16 * log10(1 + fcLspGHz) + 0.28;
+                table3gpp->m_uLgASD = -0.23 * log10(1 + fcLspGHz) + 1.53;
+                table3gpp->m_sigLgASD = 0.11 * log10(1 + fcLspGHz) + 0.33;
+                table3gpp->m_uLgASA = -0.08 * log10(1 + fcLspGHz) + 1.81;
+                table3gpp->m_sigLgASA = 0.05 * log10(1 + fcLspGHz) + 0.3;
+                table3gpp->m_uLgZSA = -0.04 * log10(1 + fcLspGHz) + 0.92;
+                table3gpp->m_sigLgZSA = -0.07 * log10(1 + fcLspGHz) + 0.41;
                 table3gpp->m_uLgZSD = uLgZSD;
                 table3gpp->m_sigLgZSD = 0.35;
                 table3gpp->m_offsetZOD = offsetZOD;
@@ -1715,9 +1739,14 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 table3gpp->m_sigLgASA = 0.16;
                 table3gpp->m_uLgZSA = 1.01;
                 table3gpp->m_sigLgZSA = 0.43;
-                table3gpp->m_uLgZSD = uLgZSD;
+                // Table 7.5-8 note 5: the ZSD parameters of an O2I link are those of
+                // the LOS state of its outdoor part.
+                table3gpp->m_uLgZSD =
+                    los ? std::max(-0.21,
+                                   -14.8 * distance2D / 1000.0 + 0.01 * std::abs(hUT - hBS) + 0.83)
+                        : uLgZSD;
                 table3gpp->m_sigLgZSD = 0.35;
-                table3gpp->m_offsetZOD = offsetZOD;
+                table3gpp->m_offsetZOD = los ? 0 : offsetZOD;
                 table3gpp->m_cDS = 11e-9;
                 table3gpp->m_cASD = 5;
                 table3gpp->m_cASA = 8;
@@ -1743,21 +1772,24 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
     }
     else if (m_scenario == "InH-OfficeMixed" || m_scenario == "InH-OfficeOpen")
     {
+        // TR 38.901 Table 7.5-6 Part-2 note 6 and Table 7.5-10 note 4: below
+        // 6 GHz, the frequency-dependent parameters use fc = 6 GHz.
+        const double fcLspGHz = std::max(fcGHz, 6.0);
         NS_ASSERT_MSG(!o2i, "The indoor scenario does out support outdoor to indoor");
         if (los)
         {
             table3gpp->m_numOfCluster = 15;
             table3gpp->m_raysPerCluster = 20;
-            table3gpp->m_uLgDS = -0.01 * log10(1 + fcGHz) - 7.692;
+            table3gpp->m_uLgDS = -0.01 * log10(1 + fcLspGHz) - 7.692;
             table3gpp->m_sigLgDS = 0.18;
             table3gpp->m_uLgASD = 1.60;
             table3gpp->m_sigLgASD = 0.18;
-            table3gpp->m_uLgASA = -0.19 * log10(1 + fcGHz) + 1.781;
-            table3gpp->m_sigLgASA = 0.12 * log10(1 + fcGHz) + 0.119;
-            table3gpp->m_uLgZSA = -0.26 * log10(1 + fcGHz) + 1.44;
-            table3gpp->m_sigLgZSA = -0.04 * log10(1 + fcGHz) + 0.264;
-            table3gpp->m_uLgZSD = -1.43 * log10(1 + fcGHz) + 2.228;
-            table3gpp->m_sigLgZSD = 0.13 * log10(1 + fcGHz) + 0.30;
+            table3gpp->m_uLgASA = -0.19 * log10(1 + fcLspGHz) + 1.781;
+            table3gpp->m_sigLgASA = 0.12 * log10(1 + fcLspGHz) + 0.119;
+            table3gpp->m_uLgZSA = -0.26 * log10(1 + fcLspGHz) + 1.44;
+            table3gpp->m_sigLgZSA = -0.04 * log10(1 + fcLspGHz) + 0.264;
+            table3gpp->m_uLgZSD = -1.43 * log10(1 + fcLspGHz) + 2.228;
+            table3gpp->m_sigLgZSD = 0.13 * log10(1 + fcLspGHz) + 0.30;
             table3gpp->m_offsetZOD = 0;
             table3gpp->m_cDS = 3.91e-9;
             table3gpp->m_cASD = 5;
@@ -1784,14 +1816,14 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
         {
             table3gpp->m_numOfCluster = 19;
             table3gpp->m_raysPerCluster = 20;
-            table3gpp->m_uLgDS = -0.28 * log10(1 + fcGHz) - 7.173;
-            table3gpp->m_sigLgDS = 0.1 * log10(1 + fcGHz) + 0.055;
+            table3gpp->m_uLgDS = -0.28 * log10(1 + fcLspGHz) - 7.173;
+            table3gpp->m_sigLgDS = 0.1 * log10(1 + fcLspGHz) + 0.055;
             table3gpp->m_uLgASD = 1.62;
             table3gpp->m_sigLgASD = 0.25;
-            table3gpp->m_uLgASA = -0.11 * log10(1 + fcGHz) + 1.863;
-            table3gpp->m_sigLgASA = 0.12 * log10(1 + fcGHz) + 0.059;
-            table3gpp->m_uLgZSA = -0.15 * log10(1 + fcGHz) + 1.387;
-            table3gpp->m_sigLgZSA = -0.09 * log10(1 + fcGHz) + 0.746;
+            table3gpp->m_uLgASA = -0.11 * log10(1 + fcLspGHz) + 1.863;
+            table3gpp->m_sigLgASA = 0.12 * log10(1 + fcLspGHz) + 0.059;
+            table3gpp->m_uLgZSA = -0.15 * log10(1 + fcLspGHz) + 1.387;
+            table3gpp->m_sigLgZSA = -0.09 * log10(1 + fcLspGHz) + 0.746;
             table3gpp->m_uLgZSD = 1.08;
             table3gpp->m_sigLgZSD = 0.36;
             table3gpp->m_offsetZOD = 0;

@@ -2855,6 +2855,108 @@ ThreeGppChannelReciprocityTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * Test the carrier frequency of the cluster delay spread (cDS) of the UMa links.
+ * The frequency-dependent LSPs are evaluated at 6 GHz for lower carrier
+ * frequencies (TR 38.901 Table 7.5-6, note 6), but the cDS is not an LSP, so it
+ * depends on the carrier frequency. The cDS is checked in the parameter table
+ * and in the delays of the sub-clusters of the two strongest clusters of the
+ * generated channels (Equation 7.5-26).
+ */
+class ThreeGppUmaClusterDelaySpreadTest : public TestCase
+{
+  public:
+    ThreeGppUmaClusterDelaySpreadTest()
+        : TestCase("Check the cluster delay spread of UMa links below 6 GHz")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ThreeGppUmaClusterDelaySpreadTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    NodeContainer nodes(2);
+    auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+    siteMob->SetPosition(Vector(0, 0, 25));
+    nodes.Get(0)->AggregateObject(siteMob);
+    auto utMob = CreateObject<ConstantPositionMobilityModel>();
+    utMob->SetPosition(Vector(200, 0, 1.5));
+    nodes.Get(1)->AggregateObject(utMob);
+
+    for (const double fcGhz : {0.7, 2.0, 3.5, 6.0, 28.0})
+    {
+        const double expectedCds = std::max(0.25, 6.5622 - 3.4084 * std::log10(fcGhz)) * 1e-9;
+        const double logLspFc = std::log10(std::max(fcGhz, 6.0));
+        for (const bool los : {true, false})
+        {
+            Ptr<ChannelConditionModel> condModel;
+            if (los)
+            {
+                condModel = CreateObject<AlwaysLosChannelConditionModel>();
+            }
+            else
+            {
+                condModel = CreateObject<NeverLosChannelConditionModel>();
+            }
+            auto channelModel = CreateObject<ThreeGppChannelModel>();
+            channelModel->SetAttribute("Scenario", StringValue("UMa"));
+            channelModel->SetAttribute("Frequency", DoubleValue(fcGhz * 1e9));
+            channelModel->SetAttribute("ChannelConditionModel", PointerValue(condModel));
+
+            const auto table =
+                channelModel->GetThreeGppTable(siteMob,
+                                               utMob,
+                                               condModel->GetChannelCondition(siteMob, utMob));
+            NS_TEST_EXPECT_MSG_EQ_TOL(table->m_cDS,
+                                      expectedCds,
+                                      1e-15,
+                                      "Cluster DS at " << fcGhz << " GHz, LOS " << los);
+            NS_TEST_EXPECT_MSG_EQ_TOL(table->m_uLgDS,
+                                      los ? -6.955 - 0.0963 * logLspFc : -6.28 - 0.204 * logLspFc,
+                                      1e-9,
+                                      "Mean lgDS at " << fcGhz << " GHz, LOS " << los);
+
+            ObjectFactory antennaFactory("ns3::UniformPlanarArray");
+            antennaFactory.Set("NumColumns", UintegerValue(1));
+            antennaFactory.Set("NumRows", UintegerValue(1));
+            channelModel->GetChannel(siteMob,
+                                     utMob,
+                                     antennaFactory.Create<PhasedArrayModel>(),
+                                     antennaFactory.Create<PhasedArrayModel>());
+            const auto params = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+                channelModel->GetParams(siteMob, utMob));
+            // the sub-clusters of the two strongest clusters, in the order of the
+            // cluster indices, are appended to the clusters
+            const size_t numClusters = params->m_reducedClusterNumber;
+            NS_TEST_ASSERT_MSG_EQ(params->m_delay.size(), numClusters + 4, "Number of delays");
+            const auto [first, second] = std::minmax(params->m_cluster1st, params->m_cluster2nd);
+            const std::vector<std::pair<uint16_t, double>> subClusters{{first, 1.28},
+                                                                       {first, 2.56},
+                                                                       {second, 1.28},
+                                                                       {second, 2.56}};
+            auto delay = params->m_delay.cbegin() + numClusters;
+            for (const auto& [cluster, factor] : subClusters)
+            {
+                NS_TEST_EXPECT_MSG_EQ_TOL(*delay - params->m_delay[cluster],
+                                          factor * expectedCds,
+                                          1e-15,
+                                          "Sub-cluster delay at " << fcGhz << " GHz, LOS " << los);
+                delay++;
+            }
+        }
+    }
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * Test case that the fixed ray-to-subcluster mapping of the two strongest
  * clusters follows Table 7.5-5 of 3GPP TR 38.901: sub-cluster 2 holds rays
  * 9-12, 17, 18 and sub-cluster 3 rays 13-16 (1-based ray numbers).
@@ -3124,6 +3226,117 @@ ThreeGppChannelWrapAnglesTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * Test that the RMa ZOD offset of TR 38.901 Table 7.5-9, given through
+ * arctangents, is converted from radians to degrees, as required by
+ * Equation 7.5-19, for the NLOS and O2I links.
+ */
+class ThreeGppRmaZodOffsetTest : public TestCase
+{
+  public:
+    ThreeGppRmaZodOffsetTest()
+        : TestCase("Check the unit of the RMa ZOD offset")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        auto channelModel = CreateObject<ThreeGppChannelModel>();
+        channelModel->SetAttribute("Frequency", DoubleValue(3.5e9));
+        channelModel->SetAttribute("Scenario", StringValue("RMa"));
+        channelModel->SetAttribute("ChannelConditionModel",
+                                   PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+
+        NodeContainer nodes(2);
+        auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+        siteMob->SetPosition(Vector(0, 0, 35));
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(500, 0, 1.5));
+        nodes.Get(0)->AggregateObject(siteMob);
+        nodes.Get(1)->AggregateObject(utMob);
+
+        const double expectedDeg = (std::atan((35 - 3.5) / 500.0) - std::atan((35 - 1.5) / 500.0)) *
+                                   180 / M_PI; // about -0.23 degrees
+        for (auto o2i : {ChannelCondition::O2O, ChannelCondition::O2I})
+        {
+            auto cond = CreateObject<ChannelCondition>(ChannelCondition::NLOS, o2i);
+            NS_TEST_EXPECT_MSG_EQ_TOL(
+                channelModel->GetThreeGppTable(siteMob, utMob, cond)->m_offsetZOD,
+                expectedDeg,
+                1e-9,
+                "The RMa ZOD offset should be in degrees");
+        }
+        Simulator::Destroy();
+    }
+};
+
+/**
+ * @ingroup spectrum-tests
+ *
+ * Test the mean ZSD of the UMi links of TR 38.901 Table 7.5-8, which depends on
+ * the heights of both ends, with the UT below, at and above the height of the
+ * BS, and with either end as the first one of the link.
+ */
+class ThreeGppUmiZsdHeightTest : public TestCase
+{
+  public:
+    ThreeGppUmiZsdHeightTest()
+        : TestCase("Check the mean ZSD of UMi links with the UT above the BS")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    const double m_hBs{10};         ///< BS height in m
+    const double m_distance2d{100}; ///< 2D distance of the link in m
+};
+
+void
+ThreeGppUmiZsdHeightTest::DoRun()
+{
+    auto channelModel = CreateObject<ThreeGppChannelModel>();
+    channelModel->SetAttribute("Frequency", DoubleValue(3.5e9));
+    channelModel->SetAttribute("Scenario", StringValue("UMi-StreetCanyon"));
+    channelModel->SetAttribute("ChannelConditionModel",
+                               PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+
+    auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+    siteMob->SetPosition(Vector(0, 0, m_hBs));
+    auto utMob = CreateObject<ConstantPositionMobilityModel>();
+    for (const double hUt : {1.5, 7.5, 10.0, 13.5, 22.5})
+    {
+        utMob->SetPosition(Vector(m_distance2d, 0, hUt));
+        const double expectedLos =
+            std::max(-0.21, -14.8 * m_distance2d / 1000 + 0.01 * std::abs(hUt - m_hBs) + 0.83);
+        const double expectedNlos =
+            std::max(-0.5, -3.1 * m_distance2d / 1000 + 0.01 * std::max(hUt - m_hBs, 0.0) + 0.2);
+        // Note 5: the O2I links use the parameters of their outdoor LOS state
+        for (const auto o2i : {ChannelCondition::O2O, ChannelCondition::O2I})
+        {
+            for (const auto& [los, expected] : {std::pair{ChannelCondition::LOS, expectedLos},
+                                                std::pair{ChannelCondition::NLOS, expectedNlos}})
+            {
+                auto cond = CreateObject<ChannelCondition>(los, o2i);
+                NS_TEST_EXPECT_MSG_EQ_TOL(
+                    channelModel->GetThreeGppTable(siteMob, utMob, cond)->m_uLgZSD,
+                    expected,
+                    1e-9,
+                    "Mean lgZSD, BS first, " << los << ", UT at " << hUt << " m");
+                NS_TEST_EXPECT_MSG_EQ_TOL(
+                    channelModel->GetThreeGppTable(utMob, siteMob, cond)->m_uLgZSD,
+                    expected,
+                    1e-9,
+                    "Mean lgZSD, UT first, " << los << ", UT at " << hUt << " m");
+            }
+        }
+    }
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * Test the K-factor of indoor LOS links. The LOS and O2I states are drawn
  * independently, so an indoor link can be LOS. Scenarios without an O2I column
  * in TR 38.901 Table 7.5-6, such as V2V-Urban, load the LOS column for it, so
@@ -3293,9 +3506,12 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
                 TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppInterUeSpatialConsistencyTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppIndoorLosLspOrderingTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppRmaZodOffsetTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppUmiZsdHeightTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppSubClusterMappingTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppLosBlockageAttenuationTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppXprDistributionTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppUmaClusterDelaySpreadTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppSpectrumPropagationLossModelTest(4, 4, 1, 1),
                 TestCase::Duration::QUICK);
 

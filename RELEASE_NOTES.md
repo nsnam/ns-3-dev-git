@@ -74,6 +74,18 @@ but other contemporaneous versions may also work.
 - (wifi) PIFS recovery requires both physical and virtual CS
 - (wifi) Avoid infinite loop in EMLSR Adv manager due to restarting access at the current time
 - (wifi) Avoid a crash occurring when the AccessTimeout function is called for an EMLSR client at the same time the ICF reception ends
+- (propagation) `ThreeGppPropagationLossModel` draws the shadow fading of outdoor UMa and UMi links below 6 GHz with the standard deviation of TR 38.901 Table 7.4.1-1, and that of O2I links with the O2I column of Table 7.5-6.
+- (spectrum) `ThreeGppSpectrumPropagationLossModel` splits the power of a multi-port signal without precoding matrix evenly across the ports.
+- (propagation) `ThreeGppPropagationLossModel` keeps the shadowing of the first evaluation of a static link in the following evaluations.
+- (propagation) `ThreeGppPropagationLossModel` redraws the O2I penetration loss above 6 GHz when the building type of a link changes.
+- (propagation) `ThreeGppPropagationLossModel` keeps the O2I vehicular penetration loss of a UT when its speed leaves the 30 to 120 km/h range.
+- (spectrum) The V2V scenarios of `ThreeGppChannelModel` use the cluster ZSD of 7 degrees of TR 37.885 Table 6.2.3-1.
+- (spectrum) The V2V scenarios of `ThreeGppChannelModel` use the LSP correlation distances of TR 37.885 Table 6.2.3-1.
+- (propagation) The V2V propagation loss models draw the vehicle blockage loss of a NLOSv link once per link.
+- (spectrum) The S band NLOS links of the `NTN-Urban` and `NTN-Suburban` scenarios of `ThreeGppChannelModel` use the parameters of TR 38.811 Tables 6.7.2-4a and 6.7.2-6a.
+- (spectrum) The departure angle spreads of the satellite links of the NTN scenarios of `ThreeGppChannelModel` are zero, as in TR 38.811.
+- (spectrum) `ThreeGppChannelModel` with `LargeBandwidthArrayModeling` handles zero intra-cluster spreads.
+- (spectrum) `ThreeGppChannelModel` uses the C_phi of 1.211 of TR 38.901 Table 7.5-2 for links with 15 clusters.
 
 ## Release 3.49
 
