@@ -1322,7 +1322,11 @@ consistent by construction.
 
 The spatially consistent random variables are samples of
 ``SpatialGaussianField`` random fields owned by the site (base station)
-endpoint of a link and evaluated at the position of the terminal endpoint. A
+endpoint of a link and evaluated at the position of the terminal endpoint.
+Their autocorrelation is the exp(-d/dcor) of TR 38.901 in every horizontal
+direction, within 0.006: as the exponential is a scale mixture of Gaussians,
+each field is a weighted sum of five independent white-noise grids filtered
+with Gaussian kernels of geometrically spread widths. A
 site is a node holding a net device of one of the types listed in the
 "SiteNetDeviceTypes" attribute, by default the LTE eNB and NR gNB devices. The
 types are looked up by name, so the ``propagation`` module does not depend on
@@ -1331,6 +1335,19 @@ Links with both or neither endpoints being sites (e.g., backhaul, sidelink, or
 nodes without such devices) take the endpoint with the lower node id as the
 site. Whether a node is a site is determined the first time it is queried and
 cached, so the devices must be installed before the channel is evaluated.
+
+The parameters of UTs on different floors are uncorrelated (TR 38.901 Sec. 7.5,
+Step 4, and Table 7.6.3.4-2), so every field is also owned by a spatial region
+of the terminal, given by the ``GetSpatialConsistencyRegion`` method of the
+channel condition model: fields of different regions are independent, while
+those of a region are correlated with the horizontal distance. By default, O2I
+links are assigned the floor :math:`n_{fl} - 1` of the UT height model
+:math:`h_{UT} = 3(n_{fl} - 1) + 1.5` m of TR 38.901 Table 7.2-1 (the ground
+floor being region 0, as the outdoor links), and the other links region 0. The
+``BuildingsChannelConditionModel`` uses the floor of the building the UT is in,
+while the indoor office models, whose UTs share a floor, and the NTN models,
+see above, use region 0 for all the UTs. As the regions only identify floors,
+UTs on the same floor of nearby buildings remain correlated.
 
 The fields are sampled at the horizontal (x, y) position of the terminal. NTN
 nodes report ECEF positions (e.g., ``GeocentricEcefMobilityModel`` and
