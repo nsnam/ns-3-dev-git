@@ -302,12 +302,13 @@ class SymmetricAdjacencyMatrix
 
     /**
      * @brief Add new row to the adjacency matrix
+     * @param [in] value The initialization value for the new row's cells
      */
-    void AddRow()
+    void AddRow(T value = {})
     {
         m_rowOffsets.push_back(m_matrix.size());
         m_rows++;
-        m_matrix.resize(m_matrix.size() + m_rows);
+        m_matrix.resize(m_matrix.size() + m_rows, value);
     }
 
     /**

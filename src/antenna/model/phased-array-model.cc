@@ -31,8 +31,9 @@ PhasedArrayModel::PhasedArrayModel()
     : m_isBfVectorValid{false}
 {
     m_id = m_idCounter++;
-    m_outOfDateAntennaPairChannel.AddRow();
-    m_outOfDateAntennaPairChannel.SetValueAdjacent(m_id, true);
+    // One fill of the new row: the construction of many antennas would
+    // otherwise be quadratic in their number.
+    m_outOfDateAntennaPairChannel.AddRow(true);
 }
 
 PhasedArrayModel::~PhasedArrayModel()
@@ -171,13 +172,27 @@ PhasedArrayModel::IsChannelOutOfDate(Ptr<const PhasedArrayModel> antennaB) const
 
     // Assume the channel will be updated (needsUpdate == true), reset these
     m_outOfDateAntennaPairChannel.SetValue(m_id, antennaB->m_id, false);
+    // A cell involving each endpoint is now false: their rows are no longer
+    // known to be fully dirty (conservative hint used by InvalidateChannels).
+    m_allPairsOutOfDate = false;
+    antennaB->m_allPairsOutOfDate = false;
     return needsUpdate;
 }
 
 void
 PhasedArrayModel::InvalidateChannels() const
 {
+    // Skip the O(numAntennas) row walk when every pair involving this antenna
+    // is already marked out of date (true from construction until the first
+    // IsChannelOutOfDate consumes a pair flag). Attribute setters call this
+    // once per changed attribute while antennas are being configured, which
+    // would make the configuration quadratic in the number of antennas.
+    if (m_allPairsOutOfDate)
+    {
+        return;
+    }
     m_outOfDateAntennaPairChannel.SetValueAdjacent(m_id, true);
+    m_allPairsOutOfDate = true;
 }
 
 } /* namespace ns3 */

@@ -275,6 +275,12 @@ class PhasedArrayModel : public Object
     static uint32_t
         m_idCounter;  //!< the ID counter that is used to determine the unique antenna array ID
     uint32_t m_id{0}; //!< the ID of this antenna array instance
+    /// Conservative hint: true while every pair flag involving this antenna is
+    /// known to be "out of date" (set at construction and by InvalidateChannels,
+    /// cleared when IsChannelOutOfDate consumes a pair flag). Lets
+    /// InvalidateChannels skip redundant O(numAntennas) row walks.
+    mutable bool m_allPairsOutOfDate{true};
+
     static SymmetricAdjacencyMatrix<bool>
         m_outOfDateAntennaPairChannel; //!< matrix indicating whether a channel matrix between a
                                        //!< pair of antennas needs to be updated after a change in
