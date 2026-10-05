@@ -76,6 +76,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (spectrum) `ThreeGppChannelModel` now scales the cluster azimuths of links with 15 clusters (the Indoor-Office LOS links) with the C_phi of 1.211 of TR 38.901 Table 7.5-2, instead of 1.221, so their azimuth spreads are about 1% larger.
 * (spectrum) `ThreeGppChannelModel::WrapAngles` reflects an out-of-range inclination into [0, pi] keeping the azimuth, as in TR 38.901 Sec. 7.5 Step 7, instead of also rotating the azimuth by pi; ray azimuths of rays whose zenith angle crosses 0 or 180 degrees change.
 * (spectrum) `ThreeGppChannelModel` adds the UT height term of TR 38.901 Table 7.5-8 to the mean ZSD of the UMi NLOS links, and of the O2I links whose outdoor part is NLOS, when the UT is above the 10 m BS; the higher end of the link was always taken as the BS, so the term was zero. The median ZSD increases by up to 33% for a UT at 22.5 m.
+* (spectrum) The channel updates of `ThreeGppChannelModel` (TR 38.901 Sec. 7.6.3.2, Procedure A, with `UpdatePeriod` set) recompute the power of each cluster with its own shadowing after the removal of weak clusters, so the updated channel realizations change.
 
 ## Changes from ns-3.48 to ns-3.49
 

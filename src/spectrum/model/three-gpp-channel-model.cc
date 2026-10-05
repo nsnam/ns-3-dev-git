@@ -3016,12 +3016,11 @@ ThreeGppChannelModel::UpdateClusterShadowingTerm(Ptr<const ParamsTable> table3gp
     // Normalized auto correlation function 7.4-5
     const double R = exp(-1 * displacementLength / table3gpp->m_perClusterRayDcorDistance);
 
-    for (uint8_t cIndex = 0; cIndex < table3gpp->m_numOfCluster; cIndex++)
+    for (auto& shadowing : *clusterShadowing)
     {
         // compute a new correlated shadowing
-        (*clusterShadowing)[cIndex] =
-            R * (*clusterShadowing)[cIndex] +
-            sqrt(1 - R * R) * m_normalRv->GetValue() * table3gpp->m_perClusterShadowingStd;
+        shadowing = R * shadowing +
+                    sqrt(1 - R * R) * m_normalRv->GetValue() * table3gpp->m_perClusterShadowingStd;
     }
 }
 
@@ -3068,6 +3067,7 @@ ThreeGppChannelModel::GenerateClusterPowers(const DoubleVector& clusterDelays,
 MatrixBasedChannelModel::DoubleVector
 ThreeGppChannelModel::RemoveWeakClusters(DoubleVector* clusterPowers,
                                          DoubleVector* clusterDelays,
+                                         DoubleVector* clusterShadowing,
                                          const ChannelCondition::LosConditionValue losCondition,
                                          Ptr<const ParamsTable> table3gpp,
                                          const double kFactor,
@@ -3127,9 +3127,16 @@ ThreeGppChannelModel::RemoveWeakClusters(DoubleVector* clusterPowers,
             clusterPowersForAngles.erase(clusterPowersForAngles.begin() + cIndex - 1);
             clusterPowers->erase(clusterPowers->begin() + cIndex - 1);
             clusterDelays->erase(clusterDelays->begin() + cIndex - 1);
+            clusterShadowing->erase(clusterShadowing->begin() + cIndex - 1);
         }
     }
     return clusterPowersForAngles;
+}
+
+double
+ThreeGppChannelModel::LosDelayScaling(double kFactor)
+{
+    return 0.7705 - 0.0433 * kFactor + 2e-4 * pow(kFactor, 2) + 17e-6 * pow(kFactor, 3); //(7.5-3)
 }
 
 void
@@ -3138,9 +3145,7 @@ ThreeGppChannelModel::AdjustClusterDelaysForLosCondition(DoubleVector* clusterDe
                                                          const double kFactor) const
 {
     NS_LOG_FUNCTION(this);
-    const double cTau = 0.7705 - 0.0433 * kFactor + 2e-4 * pow(kFactor, 2) +
-                        17e-6 * pow(kFactor,
-                                    3); //(7.5-3)
+    const double cTau = LosDelayScaling(kFactor);
     for (uint16_t cIndex = 0; cIndex < reducedClusterNumber; cIndex++)
     {
         (*clusterDelays)[cIndex] = (*clusterDelays)[cIndex] / cTau; //(7.5-4)
@@ -4286,6 +4291,7 @@ ThreeGppChannelModel::GenerateChannelParameters(Ptr<const ChannelCondition> chan
                        &channelParams->m_lastPositionFirst,
                        &channelParams->m_lastPositionSecond,
                        &channelParams->m_lastRelativePosition2D);
+    channelParams->m_losPhaseDistance3D = channelParams->m_dis3D;
 
     // Step 4: Generate large-scale parameters. LSPs are cross-correlated per the
     // 3GPP table; when InterUeSpatialConsistency is enabled they are additionally
@@ -4332,12 +4338,14 @@ ThreeGppChannelModel::GenerateChannelParameters(Ptr<const ChannelCondition> chan
     const auto rayLosCondition =
         channelParams->HasLosRay() ? ChannelCondition::LOS : ChannelCondition::NLOS;
     double powerMax = 0;
-    const DoubleVector clusterPowerForAngles = RemoveWeakClusters(&channelParams->m_clusterPower,
-                                                                  &channelParams->m_delay,
-                                                                  rayLosCondition,
-                                                                  table3gpp,
-                                                                  lsps.kFactor,
-                                                                  &powerMax);
+    const DoubleVector clusterPowerForAngles =
+        RemoveWeakClusters(&channelParams->m_clusterPower,
+                           &channelParams->m_delay,
+                           &channelParams->m_clusterShadowing,
+                           rayLosCondition,
+                           table3gpp,
+                           lsps.kFactor,
+                           &powerMax);
 
     channelParams->m_reducedClusterNumber = channelParams->m_clusterPower.size();
     // Resume step 5 to compute the delay for LoS condition.
@@ -4516,7 +4524,18 @@ ThreeGppChannelModel::UpdateChannelParameters(Ptr<ThreeGppChannelParams> channel
     // According to 3GPP 38.901. Procedure A, cluster powers are updated as in Step 6 using the
     // cluster delays from Equation (7.6-10a).
 
-    GenerateClusterPowers(channelParams->m_delay,
+    // The LOS delays carry the scaling of (7.5-4), which the powers are not drawn
+    // with (Step 6).
+    DoubleVector powerDelays = channelParams->m_delay;
+    if (channelParams->HasLosRay())
+    {
+        const double cTau = LosDelayScaling(channelParams->m_K_factor);
+        for (auto& d : powerDelays)
+        {
+            d *= cTau;
+        }
+    }
+    GenerateClusterPowers(powerDelays,
                           channelParams->m_DS,
                           table3gpp,
                           channelParams->m_clusterShadowing,
@@ -4548,10 +4567,10 @@ ThreeGppChannelModel::UpdateChannelParameters(Ptr<ThreeGppChannelParams> channel
     ShiftRayAnglesToUpdatedClusterMeans(table3gpp,
                                         channelParams,
                                         previousAngles,
-                                        &channelParams->m_rayAoaRadian,
                                         &channelParams->m_rayAodRadian,
-                                        &channelParams->m_rayZoaRadian,
-                                        &channelParams->m_rayZodRadian);
+                                        &channelParams->m_rayAoaRadian,
+                                        &channelParams->m_rayZodRadian,
+                                        &channelParams->m_rayZoaRadian);
 
     FindStrongestClusters(channelParams,
                           table3gpp,
@@ -4654,7 +4673,7 @@ ThreeGppChannelModel::GetNewChannel(Ptr<const ThreeGppChannelParams> channelPara
     NS_ASSERT(nRays <= rayAoaRadian[0].size());
     NS_ASSERT(nRays <= rayAodRadian[0].size());
 
-    double distance3D = channelParams->m_dis3D;
+    double distance3D = channelParams->m_losPhaseDistance3D;
 
     Angles sAngle(uMob->GetPosition(), sMob->GetPosition());
     Angles uAngle(sMob->GetPosition(), uMob->GetPosition());
@@ -5244,15 +5263,16 @@ ThreeGppChannelModel::ShiftRayAnglesToUpdatedClusterMeans(
 
     for (size_t n = 0; n < channelParams->m_reducedClusterNumber; ++n)
     {
-        // Compute per-cluster deltas (degrees) and convert to radians
-        const double dAoaRad = DegreesToRadians(prevClusterAngles[AOA_INDEX][n] -
-                                                channelParams->m_angle[AOA_INDEX][n]);
-        const double dAodRad = DegreesToRadians(prevClusterAngles[AOD_INDEX][n] -
-                                                channelParams->m_angle[AOD_INDEX][n]);
-        const double dZoaRad = DegreesToRadians(prevClusterAngles[ZOA_INDEX][n] -
-                                                channelParams->m_angle[ZOA_INDEX][n]);
-        const double dZodRad = DegreesToRadians(prevClusterAngles[ZOD_INDEX][n] -
-                                                channelParams->m_angle[ZOD_INDEX][n]);
+        // Per-cluster displacement of the means (updated minus previous, degrees),
+        // in radians: the rays move with their cluster.
+        const double dAoaRad = DegreesToRadians(channelParams->m_angle[AOA_INDEX][n] -
+                                                prevClusterAngles[AOA_INDEX][n]);
+        const double dAodRad = DegreesToRadians(channelParams->m_angle[AOD_INDEX][n] -
+                                                prevClusterAngles[AOD_INDEX][n]);
+        const double dZoaRad = DegreesToRadians(channelParams->m_angle[ZOA_INDEX][n] -
+                                                prevClusterAngles[ZOA_INDEX][n]);
+        const double dZodRad = DegreesToRadians(channelParams->m_angle[ZOD_INDEX][n] -
+                                                prevClusterAngles[ZOD_INDEX][n]);
 
         // Apply deltas to each ray, preserving coupling and offsets
         for (size_t m = 0; m < table3gpp->m_raysPerCluster; ++m)

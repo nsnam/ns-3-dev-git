@@ -30,6 +30,7 @@
 #include "ns3/uinteger.h"
 #include "ns3/uniform-planar-array.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <complex>
@@ -3398,6 +3399,7 @@ ThreeGppWeakClusterRemovalTest::DoRun()
     using DoubleVector = MatrixBasedChannelModel::DoubleVector;
     const DoubleVector powers{0.001, 1, 0.001, 0.1};
     const DoubleVector delays{0, 10e-9, 20e-9, 30e-9};
+    const DoubleVector shadowing{1, 2, 3, 4};
     const double kFactor = 0;
     auto table = Create<ThreeGppChannelModel::ParamsTable>();
     table->m_numOfCluster = powers.size();
@@ -3407,9 +3409,11 @@ ThreeGppWeakClusterRemovalTest::DoRun()
         const bool los = condition == ChannelCondition::LOS;
         auto clusterPowers = powers;
         auto clusterDelays = delays;
+        auto clusterShadowing = shadowing;
         double powerMax = 0;
         const auto powersForAngles = probe->RemoveWeakClusters(&clusterPowers,
                                                                &clusterDelays,
+                                                               &clusterShadowing,
                                                                condition,
                                                                table,
                                                                kFactor,
@@ -3418,7 +3422,12 @@ ThreeGppWeakClusterRemovalTest::DoRun()
                                         : DoubleVector{delays[1], delays[3]};
         const auto expectedPowers = los ? DoubleVector{powers[0], powers[1], powers[3]}
                                         : DoubleVector{powers[1], powers[3]};
+        const auto expectedShadowing = los ? DoubleVector{shadowing[0], shadowing[1], shadowing[3]}
+                                           : DoubleVector{shadowing[1], shadowing[3]};
         NS_TEST_EXPECT_MSG_EQ((clusterDelays == expectedDelays), true, condition << " delays");
+        NS_TEST_EXPECT_MSG_EQ((clusterShadowing == expectedShadowing),
+                              true,
+                              condition << " shadowing");
         NS_TEST_EXPECT_MSG_EQ((clusterPowers == expectedPowers), true, condition << " powers");
         NS_TEST_EXPECT_MSG_EQ(powersForAngles.size(),
                               expectedPowers.size(),
@@ -3457,6 +3466,126 @@ ThreeGppWeakClusterRemovalTest::DoRun()
         numWeak += power[0] < std::pow(10, -2.5) * *std::max_element(power.begin(), power.end());
     }
     NS_TEST_EXPECT_MSG_GT(numWeak, 0, "No link with a weak first cluster");
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
+ * Test the cluster powers of a channel update (TR 38.901 Sec. 7.6.3.2, Procedure
+ * A) after the removal of weak clusters. The update recomputes the power of the
+ * remaining clusters with their own shadowing, so the powers must barely change
+ * when the terminal moves by a negligible distance.
+ */
+class ThreeGppClusterShadowingUpdateTest : public TestCase
+{
+  public:
+    /**
+     * Constructor.
+     * @param scenario the ThreeGppChannelModel scenario
+     * @param los whether the links are in LOS
+     */
+    ThreeGppClusterShadowingUpdateTest(const std::string& scenario, bool los);
+
+  private:
+    void DoRun() override;
+
+    std::string m_scenario;            ///< the ThreeGppChannelModel scenario
+    bool m_los;                        ///< whether the links are in LOS
+    const uint32_t m_numLinks{300};    ///< number of links
+    const double m_distance2d{20};     ///< 2D distance of the links in m
+    const double m_displacement{1e-5}; ///< displacement of the terminals in m
+    const double m_toleranceDb{0.1};   ///< tolerance of the cluster powers in dB
+};
+
+ThreeGppClusterShadowingUpdateTest::ThreeGppClusterShadowingUpdateTest(const std::string& scenario,
+                                                                       bool los)
+    : TestCase("Check the cluster powers of a channel update, " + scenario +
+               (los ? " LOS" : " NLOS")),
+      m_scenario(scenario),
+      m_los(los)
+{
+}
+
+void
+ThreeGppClusterShadowingUpdateTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    Ptr<ChannelConditionModel> condModel;
+    if (m_los)
+    {
+        condModel = CreateObject<AlwaysLosChannelConditionModel>();
+    }
+    else
+    {
+        condModel = CreateObject<NeverLosChannelConditionModel>();
+    }
+    const Time updatePeriod = MilliSeconds(1);
+    auto channelModel = CreateObject<ThreeGppChannelModel>();
+    channelModel->SetAttribute("Scenario", StringValue(m_scenario));
+    channelModel->SetAttribute("Frequency", DoubleValue(6e9));
+    channelModel->SetAttribute("UpdatePeriod", TimeValue(updatePeriod));
+    channelModel->SetAttribute("ChannelConditionModel", PointerValue(condModel));
+    channelModel->AssignStreams(1);
+    ObjectFactory antennaFactory("ns3::UniformPlanarArray");
+    antennaFactory.Set("NumColumns", UintegerValue(1));
+    antennaFactory.Set("NumRows", UintegerValue(1));
+    auto siteAntenna = antennaFactory.Create<PhasedArrayModel>();
+    auto utAntenna = antennaFactory.Create<PhasedArrayModel>();
+
+    NodeContainer site(1);
+    auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+    siteMob->SetPosition(Vector(0, 0, m_scenario == "UMa" ? 25 : 3));
+    site.Get(0)->AggregateObject(siteMob);
+    NodeContainer uts(m_numLinks);
+    std::vector<MatrixBasedChannelModel::DoubleVector> initialPowers;
+    uint32_t numRemoved = 0;
+    for (auto it = uts.Begin(); it != uts.End(); ++it)
+    {
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(m_distance2d, 0, 1.5));
+        (*it)->AggregateObject(utMob);
+        channelModel->GetChannel(siteMob, utMob, siteAntenna, utAntenna);
+        const auto params = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+            channelModel->GetParams(siteMob, utMob));
+        initialPowers.push_back(params->m_clusterPower);
+        const auto table =
+            channelModel->GetThreeGppTable(siteMob,
+                                           utMob,
+                                           condModel->GetChannelCondition(siteMob, utMob));
+        numRemoved += params->m_reducedClusterNumber < table->m_numOfCluster;
+    }
+    NS_TEST_EXPECT_MSG_GT(numRemoved, 0, "No link with removed clusters");
+
+    Simulator::Stop(2 * updatePeriod);
+    Simulator::Run();
+    auto initialPower = initialPowers.cbegin();
+    for (auto it = uts.Begin(); it != uts.End(); ++it, ++initialPower)
+    {
+        auto utMob = (*it)->GetObject<MobilityModel>();
+        utMob->SetPosition(Vector(m_distance2d + m_displacement, 0, 1.5));
+        channelModel->GetChannel(siteMob, utMob, siteAntenna, utAntenna);
+        const auto params = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+            channelModel->GetParams(siteMob, utMob));
+        NS_TEST_ASSERT_MSG_EQ(params->m_generatedTime, Simulator::Now(), "Channel not updated");
+        // relative to the strongest cluster, as the update normalizes the powers
+        // without the ones of the removed clusters
+        const auto strongest =
+            std::distance(initialPower->cbegin(),
+                          std::max_element(initialPower->cbegin(), initialPower->cend()));
+        for (size_t n = 0; n < params->m_reducedClusterNumber; n++)
+        {
+            const double before = (*initialPower)[n] / (*initialPower)[strongest];
+            const double after = params->m_clusterPower[n] / params->m_clusterPower[strongest];
+            NS_TEST_EXPECT_MSG_EQ_TOL(10 * std::log10(after / before),
+                                      0,
+                                      m_toleranceDb,
+                                      "Power of cluster " << n << " changed");
+        }
+    }
 
     Simulator::Destroy();
 }
@@ -3922,13 +4051,209 @@ ThreeGppIndoorLosLspOrderingTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * A Procedure A update (TR 38.901 Sec. 7.6.3.2) moves the rays of a cluster
+ * with the cluster: every ray keeps its offset from its own cluster mean, on the
+ * arrival and on the departure side.
+ */
+class ThreeGppRayShiftTest : public TestCase
+{
+  public:
+    /**
+     * Constructor
+     * @param los whether the link is LOS
+     */
+    explicit ThreeGppRayShiftTest(bool los);
+
+  private:
+    void DoRun() override;
+
+    /// Offsets of the rays from their cluster mean, in degrees, of the AOA, ZOA, AOD and ZOD
+    using Offsets = std::array<std::vector<std::vector<double>>, 4>;
+
+    /**
+     * Compute the offset of every ray from its cluster mean.
+     *
+     * @param p The channel parameters.
+     * @return The offsets, in degrees, per direction, cluster and ray.
+     */
+    static Offsets GetRayOffsets(Ptr<const ThreeGppChannelModel::ThreeGppChannelParams> p);
+
+    /**
+     * Check whether a ray arrives or departs within 2 degrees of a pole, where
+     * its azimuth is ill-defined.
+     *
+     * @param p The channel parameters.
+     * @param n The cluster index.
+     * @param m The ray index.
+     * @return True if the ZOA or ZOD of the ray is within 2 degrees of a pole.
+     */
+    static bool IsNearPole(Ptr<const ThreeGppChannelModel::ThreeGppChannelParams> p,
+                           size_t n,
+                           size_t m);
+
+    bool m_los; ///< whether the link is LOS
+};
+
+ThreeGppRayShiftTest::ThreeGppRayShiftTest(bool los)
+    : TestCase(std::string("A channel update keeps every ray on its cluster, ") +
+               (los ? "LOS" : "NLOS")),
+      m_los(los)
+{
+}
+
+ThreeGppRayShiftTest::Offsets
+ThreeGppRayShiftTest::GetRayOffsets(Ptr<const ThreeGppChannelModel::ThreeGppChannelParams> p)
+{
+    Offsets out;
+    const std::array<const MatrixBasedChannelModel::Double2DVector*, 4> rays{&p->m_rayAoaRadian,
+                                                                             &p->m_rayZoaRadian,
+                                                                             &p->m_rayAodRadian,
+                                                                             &p->m_rayZodRadian};
+    const std::array<uint8_t, 4> dir{MatrixBasedChannelModel::AOA_INDEX,
+                                     MatrixBasedChannelModel::ZOA_INDEX,
+                                     MatrixBasedChannelModel::AOD_INDEX,
+                                     MatrixBasedChannelModel::ZOD_INDEX};
+    for (size_t k = 0; k < rays.size(); ++k)
+    {
+        for (size_t n = 0; n < p->m_reducedClusterNumber; ++n)
+        {
+            std::vector<double> row;
+            for (double r : (*rays[k])[n])
+            {
+                row.push_back(std::remainder(RadiansToDegrees(r) - p->m_angle[dir[k]][n], 360.0));
+            }
+            out[k].push_back(row);
+        }
+    }
+    return out;
+}
+
+bool
+ThreeGppRayShiftTest::IsNearPole(Ptr<const ThreeGppChannelModel::ThreeGppChannelParams> p,
+                                 size_t n,
+                                 size_t m)
+{
+    constexpr double poleMarginDeg = 2.0;
+    const std::array<double, 2> zenithDeg{RadiansToDegrees(p->m_rayZoaRadian[n][m]),
+                                          RadiansToDegrees(p->m_rayZodRadian[n][m])};
+    return std::any_of(zenithDeg.begin(), zenithDeg.end(), [](double deg) {
+        return deg < poleMarginDeg || deg > 180.0 - poleMarginDeg;
+    });
+}
+
+void
+ThreeGppRayShiftTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+    auto channel = CreateObject<ThreeGppChannelModel>();
+    channel->SetAttribute("Frequency", DoubleValue(4e9));
+    channel->SetAttribute("Scenario", StringValue("UMa"));
+    channel->SetAttribute("UpdatePeriod", TimeValue(MilliSeconds(10)));
+    if (m_los)
+    {
+        channel->SetAttribute("ChannelConditionModel",
+                              PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+    }
+    else
+    {
+        channel->SetAttribute("ChannelConditionModel",
+                              PointerValue(CreateObject<NeverLosChannelConditionModel>()));
+    }
+    channel->AssignStreams(1);
+
+    auto site = CreateObject<ConstantPositionMobilityModel>();
+    site->SetPosition(Vector(0.0, 0.0, 25.0));
+    CreateObject<Node>()->AggregateObject(site);
+    // The update moves the clusters with the terminal velocity (7.6-10, 7.6-11).
+    auto term = CreateObject<ConstantVelocityMobilityModel>();
+    term->SetPosition(Vector(80.0, 40.0, 1.5));
+    term->SetVelocity(Vector(24.0, 18.0, 0.0));
+    CreateObject<Node>()->AggregateObject(term);
+    auto siteAnt = CreateObjectWithAttributes<UniformPlanarArray>("NumRows",
+                                                                  UintegerValue(2),
+                                                                  "NumColumns",
+                                                                  UintegerValue(2));
+    auto termAnt = CreateObjectWithAttributes<UniformPlanarArray>("NumRows",
+                                                                  UintegerValue(1),
+                                                                  "NumColumns",
+                                                                  UintegerValue(2));
+
+    // Offset of every ray from its cluster mean, in degrees, per direction. The
+    // terminal covers 0.33 m before the update: an update (Procedure A), not a
+    // new realization.
+    Offsets before;
+    MatrixBasedChannelModel::Double2DVector anglesBefore;
+    Ptr<const ThreeGppChannelModel::ThreeGppChannelParams> after;
+    Simulator::Schedule(MilliSeconds(1), [&]() {
+        channel->GetChannel(site, term, siteAnt, termAnt);
+        auto p = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+            channel->GetParams(site, term));
+        before = GetRayOffsets(p);
+        anglesBefore = p->m_angle;
+    });
+    Simulator::Schedule(MilliSeconds(12), [&]() {
+        channel->GetChannel(site, term, siteAnt, termAnt);
+        after = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+            channel->GetParams(site, term));
+    });
+    Simulator::Stop(MilliSeconds(20));
+    Simulator::Run();
+    Simulator::Destroy();
+
+    NS_TEST_ASSERT_MSG_NE(after, nullptr, "no channel parameters after the update");
+    const Offsets now = GetRayOffsets(after);
+    NS_TEST_ASSERT_MSG_EQ(now[0].size(), before[0].size(), "the update changed the clusters");
+    uint32_t checked = 0;
+    uint32_t moved = 0;
+    double worst = 0.0;
+    for (size_t k = 0; k < 4; ++k)
+    {
+        for (size_t n = 0; n < now[k].size(); ++n)
+        {
+            for (size_t m = 0; m < now[k][n].size(); ++m)
+            {
+                if (IsNearPole(after, n, m))
+                {
+                    continue;
+                }
+                ++checked;
+                const double d = std::abs(std::remainder(now[k][n][m] - before[k][n][m], 360.0));
+                worst = std::max(worst, d);
+                moved += d > 1e-6;
+            }
+        }
+    }
+    NS_TEST_ASSERT_MSG_GT(checked, 0, "no ray to check");
+    double clusterMove = 0.0;
+    for (size_t k = 0; k < anglesBefore.size(); ++k)
+    {
+        for (size_t n = 0; n < after->m_reducedClusterNumber; ++n)
+        {
+            clusterMove =
+                std::max(clusterMove, std::abs(after->m_angle[k][n] - anglesBefore[k][n]));
+        }
+    }
+    NS_TEST_ASSERT_MSG_GT(clusterMove, 0.0, "the update did not move the clusters");
+    NS_TEST_EXPECT_MSG_EQ(moved,
+                          0,
+                          "rays left their cluster mean in the update (largest offset change "
+                              << worst << " deg)");
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * A Procedure A update (TR 38.901 Sec. 7.6.3.2) evolves the received spectrum
  * as the motion since the previous update does, without a jump of its own.
  * The Doppler term already rotates every cluster by the phase of that motion,
- * so the updated cluster delays may not turn it again: they phase the
- * sub-bands by their offset from the carrier. Turning them at the carrier
- * frequency would make each update a jump worth the Doppler rotation of the
- * whole period.
+ * so neither the updated cluster delays nor the updated LOS distance may turn
+ * it again: the delays phase the sub-bands by their offset from the carrier,
+ * and the LOS ray keeps the distance it was drawn at. The cluster powers of a
+ * LOS link are drawn from the delays before their LOS scaling (7.5-4), at the
+ * draw and at every update. Turning the LOS ray at the carrier frequency would
+ * make each update a jump worth the Doppler rotation of the whole period, and
+ * the scaled delays would move the LOS cluster powers at the first update.
  */
 class ThreeGppUpdateContinuityTest : public TestCase
 {
@@ -4144,6 +4469,9 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
     AddTestCase(
         new ThreeGppChannelConsistencyTest(ChannelCondition::LosConditionValue::NLOS, 10, 4e9),
         TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppRayShiftTest(true), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppRayShiftTest(false), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppUpdateContinuityTest(true), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUpdateContinuityTest(false), TestCase::Duration::QUICK);
 
     AddTestCase(new ThreeGppChannelMatrixComputationTest(2, 2, 1, 1), TestCase::Duration::QUICK);
@@ -4204,6 +4532,11 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
     AddTestCase(new ThreeGppSubClusterMappingTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppLosBlockageAttenuationTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppWeakClusterRemovalTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppClusterShadowingUpdateTest("InH-OfficeOpen", true),
+                TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppClusterShadowingUpdateTest("InH-OfficeOpen", false),
+                TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppClusterShadowingUpdateTest("UMa", false), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppXprDistributionTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUmaClusterDelaySpreadTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppSpectrumPropagationLossModelTest(4, 4, 1, 1),
