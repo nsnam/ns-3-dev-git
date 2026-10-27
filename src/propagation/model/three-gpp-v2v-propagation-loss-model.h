@@ -13,6 +13,8 @@
 #include "ns3/deprecated.h"
 #include "ns3/mobility-model.h"
 
+#include <unordered_map>
+
 namespace ns3
 {
 
@@ -66,11 +68,14 @@ class ThreeGppV2vUrbanPropagationLossModel : public ThreeGppPropagationLossModel
      *        calculation according to 3GPP TR 38.901 7.4.3.
      *        See GetO2iLowPenetrationLoss/GetO2iHighPenetrationLoss functions.
      *
-     *        TODO O2I car penetration loss (TR 38.901 7.4.3.2) not considered
+     *        Both ends of a V2V link are outdoor, so the distance is 0.
      *
      * @return Returns 02i 2D distance (in meters) used to calculate low/high losses.
      */
     double GetO2iDistance2dIn() const override;
+    double GetO2iVehicularLoss(Ptr<MobilityModel> a,
+                               Ptr<MobilityModel> b,
+                               ChannelCondition::O2iConditionValue cond) const override;
 
     /**
      * @brief Computes the pathloss between a and b considering that the line of
@@ -118,9 +123,18 @@ class ThreeGppV2vUrbanPropagationLossModel : public ThreeGppPropagationLossModel
 
     int64_t DoAssignStreams(int64_t stream) override;
 
+    /** The random draws of the vehicle blockage of a NLOSv link */
+    struct NlosvBlockageItem
+    {
+        double m_blockerDraw; //!< uniform draw in [0, 100) selecting the blocker type
+        double m_normalDraw;  //!< standard normal draw of the log-normal blockage loss
+    };
+
     double m_percType3Vehicles; //!< percentage of Type 3 vehicles in the scenario (i.e., trucks)
-    Ptr<UniformRandomVariable> m_uniformVar;  //!< uniform random variable
-    Ptr<LogNormalRandomVariable> m_logNorVar; //!< log normal random variable
+    Ptr<UniformRandomVariable> m_uniformVar; //!< uniform random variable
+    Ptr<NormalRandomVariable> m_normalVar;   //!< standard normal random variable
+    mutable std::unordered_map<uint32_t, NlosvBlockageItem>
+        m_nlosvBlockageMap; //!< the blockage draws of each NLOSv link, kept across evaluations
 };
 
 /**

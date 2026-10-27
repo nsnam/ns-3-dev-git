@@ -848,10 +848,9 @@ environments, i.e., indoor, outdoor urban and rural, for frequencies between
     :cpp:class:`ChannelCondition` O2iThreshold (that indicates the ratio between
     O2O and O2I states) must be set to a value different from 0. Possible values
     are from 0 to 1, with 1 corresponding to 100% O2I conditions.
-
-*To be implemented:*
-
-  * O2I Car penetration losses (3GPP TR 38.901, Sec. 7.4.3.2).
+  * O2I Car penetration losses (3GPP TR 38.901, Sec. 7.4.3.2), added for every
+    node moving between 30 and 120 km/h. The V2V models do not add them, as the
+    antennas are mounted on the vehicles.
 
 **Configuration**
 
@@ -1506,6 +1505,14 @@ To build the channel modeling framework described in TR 37.885,
 :cpp:class:`ThreeGppV2vUrbanChannelConditionModel` or
 :cpp:class:`ThreeGppV2vHighwayChannelConditionModel` should be used, but users
 are allowed to test any other combination.
+
+For a link in the NLOSv condition, the blocker type and the realization of the
+additional vehicle blockage loss (TR 37.885 Sec. 6.2.1) are drawn the first
+time the link is evaluated in NLOSv and are kept for the lifetime of the model,
+including across changes of the channel condition; only the parameters of the
+loss follow the current distance and antenna heights of the link.
+This differs from the shadow fading of the same link, which is redrawn when
+its channel condition changes.
 
 .. _sec-3gpp-v2v-ff:
 

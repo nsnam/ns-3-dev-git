@@ -220,15 +220,18 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
      *        The loss is composed by the sum of losses for each UT, if vehicles,
      *        as implied by their speed (30-120 km/h).
      *        The loss for each UT is defined in 3GPP TR 38.901 7.4.3.2.
+     *        Scenarios whose vehicular UTs have their antennas outside of the
+     *        vehicle override this method.
      *
      * @param a tx mobility model (used for the key calculation)
      * @param b rx mobility model (used for the key calculation)
      * @param cond the O2I channel condition (O2I, O2O)
      * @return vehicular o2iLoss
      */
-    double GetO2iVehicularLoss(Ptr<MobilityModel> a,
-                               Ptr<MobilityModel> b,
-                               ChannelCondition::O2iConditionValue cond) const;
+    virtual double GetO2iVehicularLoss(Ptr<MobilityModel> a,
+                                       Ptr<MobilityModel> b,
+                                       ChannelCondition::O2iConditionValue cond) const;
+
     /**
      * @brief Indicates the condition of the o2i building penetration loss
      *        (defined in 3GPP TR 38.901 7.4.3.1).
@@ -309,19 +312,6 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
     virtual double GetO2iShadowingCorrelationDistance() const;
 
     /**
-     * @brief Returns an unique key for the channel between a and b.
-     *
-     * The key is the value of the Cantor function calculated by using as
-     * first parameter the lowest node ID, and as a second parameter the highest
-     * node ID.
-     *
-     * @param a tx mobility model
-     * @param b rx mobility model
-     * @return channel key
-     */
-    static uint32_t GetKey(Ptr<MobilityModel> a, Ptr<MobilityModel> b);
-
-    /**
      * @brief Get the difference between the node position
      *
      * The difference is calculated as (b-a) if Id(a) < Id (b), or
@@ -334,6 +324,19 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
     static Vector GetVectorDifference(Ptr<MobilityModel> a, Ptr<MobilityModel> b);
 
   protected:
+    /**
+     * @brief Returns an unique key for the channel between a and b.
+     *
+     * The key is the value of the Cantor function calculated by using as
+     * first parameter the lowest node ID, and as a second parameter the highest
+     * node ID.
+     *
+     * @param a tx mobility model
+     * @param b rx mobility model
+     * @return channel key
+     */
+    static uint32_t GetKey(Ptr<MobilityModel> a, Ptr<MobilityModel> b);
+
     void DoDispose() override;
     void NotifyConstructionCompleted() override;
     /**

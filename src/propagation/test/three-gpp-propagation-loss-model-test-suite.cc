@@ -26,6 +26,7 @@
 
 #include <functional>
 #include <numeric>
+#include <set>
 
 using namespace ns3;
 
@@ -1606,6 +1607,77 @@ ThreeGppO2iBuildingTypeChangeTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for the vehicle blockage loss of NLOSv links of TR 37.885 Sec.
+ * 6.2.1: the blocker and the blockage loss of a link are drawn once, so the
+ * loss of a static NLOSv link must not change between evaluations, while it
+ * differs between links.
+ */
+class ThreeGppV2vNlosvBlockageTestCase : public TestCase
+{
+  public:
+    ThreeGppV2vNlosvBlockageTestCase()
+        : TestCase("Test that the NLOSv blockage loss of a static V2V link is kept")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ThreeGppV2vNlosvBlockageTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    auto condModel = CreateObject<FixedConditionModel>();
+    condModel->m_cond->SetLosCondition(ChannelCondition::NLOSv);
+    condModel->m_cond->SetO2iCondition(ChannelCondition::O2O);
+    for (const std::string model : {"ns3::ThreeGppV2vUrbanPropagationLossModel",
+                                    "ns3::ThreeGppV2vHighwayPropagationLossModel"})
+    {
+        ObjectFactory factory(model);
+        factory.Set("Frequency", DoubleValue(5.9e9));
+        factory.Set("ShadowingEnabled", BooleanValue(false));
+        factory.Set("ChannelConditionModel", PointerValue(condModel));
+        auto lossModel = factory.Create<ThreeGppPropagationLossModel>();
+
+        std::set<double> losses;
+        const uint32_t numLinks = 50;
+        for (uint32_t i = 0; i < numLinks; i++)
+        {
+            Ptr<Node> a = CreateObject<Node>();
+            auto aMob = CreateObject<ConstantPositionMobilityModel>();
+            aMob->SetPosition(Vector(0, 0, 1.5));
+            a->AggregateObject(aMob);
+            Ptr<Node> b = CreateObject<Node>();
+            auto bMob = CreateObject<ConstantPositionMobilityModel>();
+            bMob->SetPosition(Vector(100, 0, 1.5));
+            b->AggregateObject(bMob);
+
+            const double first = lossModel->CalcRxPower(0, aMob, bMob);
+            const double second = lossModel->CalcRxPower(0, aMob, bMob);
+            const double reverse = lossModel->CalcRxPower(0, bMob, aMob);
+            NS_TEST_EXPECT_MSG_EQ_TOL(second,
+                                      first,
+                                      1e-9,
+                                      model << ": blockage loss changed, link " << i);
+            NS_TEST_EXPECT_MSG_EQ_TOL(reverse,
+                                      first,
+                                      1e-9,
+                                      model << ": blockage loss not reciprocal, link " << i);
+            losses.insert(first);
+        }
+        // both antennas below the blocker: a N(9, 4.5) dB-like loss per link
+        NS_TEST_EXPECT_MSG_GT(losses.size(), numLinks / 2, model << ": too few distinct losses");
+    }
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test case for the O2I building penetration loss of the RMa links below 6 GHz.
  * TR 38.901 Sec. 7.4.3.1 only defines the model of Table 7.4.3-3 (20 dB plus
  * the indoor loss) for UMa and UMi, while the low-loss model of Table 7.4.3-2
@@ -1764,6 +1836,71 @@ ThreeGppO2iVehicularLossTestCase::DoRun()
     }
     // the loss is N(9, 5) dB, so it is never 0 for a UT
     NS_TEST_EXPECT_MSG_EQ(lost, 0, "UTs lost their vehicular loss after slowing down");
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
+ * Test case for the path loss of V2V links between moving vehicles. The antennas
+ * are mounted on the vehicles, so the path loss of TR 37.885 Table 6.2.1-1 must
+ * not increase by the O2I car penetration loss of TR 38.901 Sec. 7.4.3.2 at any
+ * speed.
+ */
+class ThreeGppV2vVehicularLossTestCase : public TestCase
+{
+  public:
+    ThreeGppV2vVehicularLossTestCase()
+        : TestCase("Test that the V2V links have no car penetration loss")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ThreeGppV2vVehicularLossTestCase::DoRun()
+{
+    const double frequency = 5.9e9;
+    const double distance = 50;
+    const double fcGhz = frequency / 1e9;
+    // TR 37.885 Table 6.2.1-1, LOS
+    const std::map<std::string, double> expectedLosses{
+        {"ns3::ThreeGppV2vUrbanPropagationLossModel",
+         38.77 + 16.7 * std::log10(distance) + 18.2 * std::log10(fcGhz)},
+        {"ns3::ThreeGppV2vHighwayPropagationLossModel",
+         32.4 + 20 * std::log10(distance) + 20 * std::log10(fcGhz)},
+    };
+
+    auto condModel = CreateObject<FixedConditionModel>();
+    condModel->m_cond->SetLosCondition(ChannelCondition::LOS);
+    condModel->m_cond->SetO2iCondition(ChannelCondition::O2O);
+    for (const auto& [model, expectedLoss] : expectedLosses)
+    {
+        ObjectFactory factory(model);
+        factory.Set("Frequency", DoubleValue(frequency));
+        factory.Set("ShadowingEnabled", BooleanValue(false));
+        factory.Set("ChannelConditionModel", PointerValue(condModel));
+        auto lossModel = factory.Create<ThreeGppPropagationLossModel>();
+        for (const double speedKmh : {0.0, 60.0, 100.0, 140.0})
+        {
+            const Vector velocity(speedKmh / 3.6, 0, 0);
+            auto aMob = CreateObject<ConstantVelocityMobilityModel>();
+            aMob->SetPosition(Vector(0, 0, 1.6));
+            aMob->SetVelocity(velocity);
+            CreateObject<Node>()->AggregateObject(aMob);
+            auto bMob = CreateObject<ConstantVelocityMobilityModel>();
+            bMob->SetPosition(Vector(distance, 0, 1.6));
+            bMob->SetVelocity(velocity);
+            CreateObject<Node>()->AggregateObject(bMob);
+            NS_TEST_EXPECT_MSG_EQ_TOL(-lossModel->CalcRxPower(0, aMob, bMob),
+                                      expectedLoss,
+                                      1e-6,
+                                      model << " at " << speedKmh << " km/h");
+        }
+    }
 
     Simulator::Destroy();
 }
@@ -2235,6 +2372,8 @@ ThreeGppPropagationLossModelsTestSuite::ThreeGppPropagationLossModelsTestSuite()
     AddTestCase(new ThreeGppO2iBuildingTypeChangeTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppRmaO2iSub6GhzTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppO2iVehicularLossTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppV2vVehicularLossTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppV2vNlosvBlockageTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppShadowingFirstEvaluationTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppColocatedSpatialConsistencyTestCase, TestCase::Duration::QUICK);
 }
