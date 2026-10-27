@@ -1,18 +1,11 @@
 # Check for dependencies and add sources accordingly
-check_cxx_source_compiles(
-  "#include <cmath>
-    int main()
-    {
-      return std::cyl_bessel_j(1, 1);
-    }"
-  HAVE_STD_BESSEL_FUNC
-)
+check_bessel_function()
 
 set(circular_aperture_antenna_sources)
 set(circular_aperture_antenna_headers)
 set(circular_aperture_antenna_test_sources)
 
-if(${HAVE_STD_BESSEL_FUNC})
+if(HAVE_BESSEL_FUNC)
   set(circular_aperture_antenna_sources
       model/circular-aperture-antenna-model.cc
   )
@@ -22,34 +15,19 @@ if(${HAVE_STD_BESSEL_FUNC})
   set(circular_aperture_antenna_test_sources
       test/test-circular-aperture-antenna.cc
   )
-  message(STATUS "Standard library Bessel function has been found")
-else()
-  check_include_files(
-    "boost/math/special_functions/bessel.hpp"
-    HAVE_BOOST_BESSEL_FUNC
-    LANGUAGE
-    CXX
-  )
-  if(${HAVE_BOOST_BESSEL_FUNC})
-    set(circular_aperture_antenna_sources
-        model/circular-aperture-antenna-model.cc
-    )
-    set(circular_aperture_antenna_headers
-        model/circular-aperture-antenna-model.h
-    )
-    set(circular_aperture_antenna_test_sources
-        test/test-circular-aperture-antenna.cc
-    )
+  if(HAVE_STD_BESSEL_FUNC)
+    message(STATUS "Standard library Bessel function has been found")
+  else()
     add_definitions(-DNEED_AND_HAVE_BOOST_BESSEL_FUNC)
     message(STATUS "Boost Bessel function has been found.")
-  else()
-    message(
-      STATUS
-        "Boost Bessel function is required for CircularApertureAntennaModel"
-        " on platforms using Clang libc++ such as macOS."
-        " You may need to clean up the CMake cache after installing it to pass this check."
-    )
   endif()
+else()
+  message(
+    STATUS
+      "Boost Bessel function is required for CircularApertureAntennaModel"
+      " on platforms using Clang libc++ such as macOS."
+      " You may need to clean up the CMake cache after installing it to pass this check."
+  )
 endif()
 
 build_lib(

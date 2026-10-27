@@ -62,6 +62,9 @@ include(ns3-find-external-library)
 # Custom check_deps to search for packages, executables and python dependencies
 include(ns3-check-dependencies)
 
+# Check for the Bessel functions shared by the modules that depend on them
+include(ns3-bessel-function)
+
 # Set compiler options and get command to force unused function linkage (useful
 # for libraries)
 set(CXX_UNSUPPORTED_STANDARDS 98 11 14 17 20)
