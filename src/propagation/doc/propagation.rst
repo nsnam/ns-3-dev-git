@@ -1520,6 +1520,8 @@ be tuned to simulate multiple propagation environments.
 To better model the channel dynamics in vehicular environments, TR 37.885
 provides new sets of values for these parameters, specific for
 vehicle-to-vehicle transmissions in urban and highway scenarios.
+TR 37.885 does not define them for the highway links in NLOS, i.e., blocked by
+buildings, so these links use the ones of the urban links in NLOS.
 To select the parameters for vehicular scenarios, it is necessary to set
 the attribute "Scenario" of the class :cpp:class:`ThreeGppChannelModel` using the value
 "V2V-Urban" or "V2V-Highway".

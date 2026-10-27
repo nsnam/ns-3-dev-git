@@ -1873,6 +1873,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_cASD = 17;
             table3gpp->m_cASA = 17;
             table3gpp->m_cZSA = 7;
+            table3gpp->m_cZSD = 7;
             table3gpp->m_uK = 3.48;
             table3gpp->m_sigK = 2;
             table3gpp->m_rTau = 3;
@@ -1907,6 +1908,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_cASD = 22;
             table3gpp->m_cASA = 22;
             table3gpp->m_cZSA = 7;
+            table3gpp->m_cZSD = 7;
             table3gpp->m_uK = 0;   // N/A
             table3gpp->m_sigK = 0; // N/A
             table3gpp->m_rTau = 2.1;
@@ -1941,6 +1943,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_cASD = 22;
             table3gpp->m_cASA = 22;
             table3gpp->m_cZSA = 7;
+            table3gpp->m_cZSD = 7;
             table3gpp->m_uK = 0;
             table3gpp->m_sigK = 4.5;
             table3gpp->m_rTau = 2.1;
@@ -1982,6 +1985,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_cASD = 17;
             table3gpp->m_cASA = 17;
             table3gpp->m_cZSA = 7;
+            table3gpp->m_cZSD = 7;
             table3gpp->m_uK = 9;
             table3gpp->m_sigK = 3.5;
             table3gpp->m_rTau = 3;
@@ -2016,6 +2020,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_cASD = 22;
             table3gpp->m_cASA = 22;
             table3gpp->m_cZSA = 7;
+            table3gpp->m_cZSD = 7;
             table3gpp->m_uK = 0;
             table3gpp->m_sigK = 4.5;
             table3gpp->m_rTau = 2.1;
@@ -2033,9 +2038,11 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
         }
         else if (channelCondition->IsNlos())
         {
+            // TR 37.885 Table 6.2.3-1 has no NLOS column for the Highway scenario
             NS_LOG_WARN(
-                "The fast fading parameters for the NLOS condition in the Highway scenario are not "
-                "defined in TR 37.885, use the ones defined in TDoc R1-1803671 instead");
+                "The fast fading parameters of V2V links for the NLOS condition in the Highway "
+                "scenario are not defined in TR 37.885, use the ones of the Urban scenario "
+                "instead");
 
             table3gpp->m_numOfCluster = 19;
             table3gpp->m_raysPerCluster = 20;
@@ -2054,6 +2061,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             table3gpp->m_cASD = 22;
             table3gpp->m_cASA = 22;
             table3gpp->m_cZSA = 7;
+            table3gpp->m_cZSD = 7;
             table3gpp->m_uK = 0;   // N/A
             table3gpp->m_sigK = 0; // N/A
             table3gpp->m_rTau = 2.1;
@@ -2740,12 +2748,14 @@ ThreeGppChannelModel::GetLspCorrelationDistances(std::array<double, 7>& los,
     // TR 38.901 Table 7.5-6 correlation distances in the horizontal plane
     // (meters), in canonical parameter order [SF,K,DS,ASD,ASA,ZSD,ZSA]. The
     // NLOS/O2I columns have no K entry, so theirs is a 0 placeholder.
-    // Scenarios without a Table 7.5-6 column (V2V, NTN) fall back to the UMa
-    // distances.
+    // The V2V distances of TR 37.885 Table 6.2.3-1 are those of UMi; NLOSv
+    // links take the NLOS ones, as in that table. Scenarios without a column
+    // (NTN) fall back to the UMa distances.
     los = {37, 12, 30, 18, 15, 15, 15};
     nlos = {50, 0, 40, 50, 50, 50, 50};
     o2i = {7, 0, 10, 11, 17, 25, 25};
-    if (m_scenario == "UMi-StreetCanyon")
+    if (m_scenario == "UMi-StreetCanyon" || m_scenario == "V2V-Urban" ||
+        m_scenario == "V2V-Highway")
     {
         los = {10, 15, 7, 8, 8, 12, 12};
         nlos = {13, 0, 10, 10, 9, 10, 10};
@@ -3608,7 +3618,10 @@ ThreeGppChannelModel::ComputeRayAngles(Ptr<const ThreeGppChannelParams> channelP
     *rayZodRadian = Double2DVector(channelParams->m_reducedClusterNumber,
                                    DoubleVector(table3gpp->m_raysPerCluster, 0));
 
-    const double pow10_uLgZSD = std::pow(10.0, table3gpp->m_uLgZSD);
+    // TR 38.901 Eq. (7.5-20), unless the scenario tabulates the cluster ZSD
+    // (TR 37.885 Table 6.2.3-1)
+    const double cZSD =
+        table3gpp->m_cZSD > 0 ? table3gpp->m_cZSD : 0.375 * std::pow(10.0, table3gpp->m_uLgZSD);
 
     // NOTE: offSetAlpha[m] must be available in scope (same as previous implementation)
     for (uint16_t nInd = 0; nInd < channelParams->m_reducedClusterNumber; nInd++)
@@ -3624,7 +3637,7 @@ ThreeGppChannelModel::ComputeRayAngles(Ptr<const ThreeGppChannelParams> channelP
 
             const double tempAod =
                 clusterAod[nInd] + table3gpp->m_cASD * offSetAlpha[mInd]; // (7.5-13)
-            const double tempZod = clusterZod[nInd] + 0.375 * pow10_uLgZSD * offSetAlpha[mInd];
+            const double tempZod = clusterZod[nInd] + cZSD * offSetAlpha[mInd];
             // (7.5-20)
             std::tie((*rayAodRadian)[nInd][mInd], (*rayZodRadian)[nInd][mInd]) =
                 WrapAngles(DegreesToRadians(tempAod), DegreesToRadians(tempZod));
@@ -3735,7 +3748,8 @@ ThreeGppChannelModel::ApplyLargeBandwidthRayModeling(Ptr<ThreeGppChannelParams> 
     const uint16_t nClusters = channelParams->m_reducedClusterNumber;
     const double lambda = 3e8 / m_frequency;
     // Intra-cluster zenith spread of departure, Equation (7.6-7).
-    const double cZSD = 0.375 * std::pow(10.0, table3gpp->m_uLgZSD);
+    const double cZSD =
+        table3gpp->m_cZSD > 0 ? table3gpp->m_cZSD : 0.375 * std::pow(10.0, table3gpp->m_uLgZSD);
 
     // Equation (7.6-8): number of rays per cluster resolvable with the simulated
     // bandwidth (delay resolution) and the array aperture (angle resolution). One

@@ -38,7 +38,9 @@
 #include <limits>
 #include <numeric>
 #include <string>
+#include <tuple>
 #include <valarray>
+#include <vector>
 
 using namespace ns3;
 
@@ -3973,6 +3975,84 @@ ThreeGppUmiZsdHeightTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * Test the fast fading parameters of the V2V Highway links in NLOS. TR 37.885
+ * Table 6.2.3-1 does not define them, so they must be the ones of the NLOS
+ * column of the Urban scenario.
+ */
+class ThreeGppV2vHighwayNlosTableTest : public TestCase
+{
+  public:
+    ThreeGppV2vHighwayNlosTableTest()
+        : TestCase("Check the parameters of the V2V Highway NLOS links")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ThreeGppV2vHighwayNlosTableTest::DoRun()
+{
+    const double fcGhz = 5.9;
+    auto channelModel = CreateObject<ThreeGppChannelModel>();
+    channelModel->SetAttribute("Frequency", DoubleValue(fcGhz * 1e9));
+    channelModel->SetAttribute("ChannelConditionModel",
+                               PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+    auto aMob = CreateObject<ConstantPositionMobilityModel>();
+    aMob->SetPosition(Vector(0, 0, 1.6));
+    auto bMob = CreateObject<ConstantPositionMobilityModel>();
+    bMob->SetPosition(Vector(100, 0, 1.6));
+    auto cond = CreateObject<ChannelCondition>(ChannelCondition::NLOS, ChannelCondition::O2O);
+    channelModel->SetAttribute("Scenario", StringValue("V2V-Highway"));
+    const auto table = channelModel->GetThreeGppTable(aMob, bMob, cond);
+    channelModel->SetAttribute("Scenario", StringValue("V2V-Urban"));
+    const auto urbanTable = channelModel->GetThreeGppTable(aMob, bMob, cond);
+
+    // TR 37.885 Table 6.2.3-1, Urban NLOS
+    const double logFc = std::log10(1 + fcGhz);
+    const std::vector<std::tuple<std::string, double, double>> parameters{
+        {"lgDS mean", table->m_uLgDS, -0.3 * logFc - 7},
+        {"lgDS std", table->m_sigLgDS, 0.28},
+        {"lgASD mean", table->m_uLgASD, -0.08 * logFc + 1.81},
+        {"lgASD std", table->m_sigLgASD, 0.05 * logFc + 0.3},
+        {"lgASA mean", table->m_uLgASA, -0.08 * logFc + 1.81},
+        {"lgASA std", table->m_sigLgASA, 0.05 * logFc + 0.3},
+        {"lgZSA mean", table->m_uLgZSA, -0.04 * logFc + 0.92},
+        {"lgZSA std", table->m_sigLgZSA, -0.07 * logFc + 0.41},
+        {"lgZSD mean", table->m_uLgZSD, -0.04 * logFc + 0.92},
+        {"lgZSD std", table->m_sigLgZSD, -0.07 * logFc + 0.41},
+        {"delay scaling", table->m_rTau, 2.1},
+        {"XPR mean", table->m_uXpr, 8},
+        {"XPR std", table->m_sigXpr, 3},
+        {"clusters", table->m_numOfCluster, 19},
+        {"rays per cluster", table->m_raysPerCluster, 20},
+        {"cluster DS in ns", table->m_cDS * 1e9, 11},
+        {"cluster ASD", table->m_cASD, 22},
+        {"cluster ASA", table->m_cASA, 22},
+        {"cluster ZSA", table->m_cZSA, 7},
+        {"cluster ZSD", table->m_cZSD, 7},
+        {"cluster shadowing std", table->m_perClusterShadowingStd, 4},
+    };
+    for (const auto& [name, value, expected] : parameters)
+    {
+        NS_TEST_EXPECT_MSG_EQ_TOL(value, expected, 1e-9, "V2V Highway NLOS " << name);
+    }
+    for (size_t row = 0; row < std::size(table->m_sqrtC); row++)
+    {
+        for (size_t column = 0; column < std::size(table->m_sqrtC[row]); column++)
+        {
+            NS_TEST_EXPECT_MSG_EQ(table->m_sqrtC[row][column],
+                                  urbanTable->m_sqrtC[row][column],
+                                  "V2V Highway NLOS cross-correlations");
+        }
+    }
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * Test the K-factor of indoor LOS links. The LOS and O2I states are drawn
  * independently, so an indoor link can be LOS. Scenarios without an O2I column
  * in TR 38.901 Table 7.5-6, such as V2V-Urban, load the LOS column for it, so
@@ -4047,6 +4127,71 @@ ThreeGppIndoorLosLspOrderingTest::DoRun()
 
     Simulator::Destroy();
 }
+
+/**
+ * @ingroup spectrum-tests
+ *
+ * Test the LOS ray of NLOSv links. The channel of an NLOSv link follows the
+ * procedure of LOS links (TR 37.885 Sec. 6.2.3), so the first cluster is
+ * rotated to the LOS direction (TR 38.901 Equations 7.5-12 and 7.5-17).
+ */
+class ThreeGppNlosvLosRayTest : public TestCase
+{
+  public:
+    ThreeGppNlosvLosRayTest()
+        : TestCase("Check the LOS ray of NLOSv links")
+    {
+    }
+
+  private:
+    void DoRun() override
+    {
+        RngSeedManager::SetSeed(1);
+        RngSeedManager::SetRun(1);
+
+        auto channelModel = CreateObject<ThreeGppChannelModel>();
+        channelModel->SetAttribute("Frequency", DoubleValue(5.9e9));
+        channelModel->SetAttribute("Scenario", StringValue("V2V-Highway"));
+        channelModel->SetAttribute(
+            "ChannelConditionModel",
+            PointerValue(CreateObject<NeverLosVehicleChannelConditionModel>()));
+
+        constexpr uint32_t nLinks = 4;
+        NodeContainer nodes(1 + nLinks);
+        auto txMob = CreateObject<ConstantPositionMobilityModel>();
+        txMob->SetPosition(Vector(0.0, 0.0, 1.5));
+        nodes.Get(0)->AggregateObject(txMob);
+        for (uint32_t i = 0; i < nLinks; i++)
+        {
+            auto rxMob = CreateObject<ConstantPositionMobilityModel>();
+            rxMob->SetPosition(Vector(20.0 + 10 * i, 0.0, 1.5));
+            nodes.Get(1 + i)->AggregateObject(rxMob);
+            channelModel->GetChannel(txMob,
+                                     rxMob,
+                                     CreateIsotropicArray(1, 1),
+                                     CreateIsotropicArray(1, 1));
+            const auto params = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+                channelModel->GetParams(txMob, rxMob));
+            NS_TEST_ASSERT_MSG_NE(params, nullptr, "Channel params not found for generated link");
+            NS_TEST_ASSERT_MSG_EQ(params->m_losCondition,
+                                  ChannelCondition::NLOSv,
+                                  "The link should be NLOSv");
+            NS_TEST_EXPECT_MSG_NE(params->m_K_factor, 0.0, "The K-factor should be drawn");
+            // the transmitter looks along +x (0 degrees), the receiver along -x
+            const double aod = params->m_angle[MatrixBasedChannelModel::AOD_INDEX][0];
+            const double aoa = params->m_angle[MatrixBasedChannelModel::AOA_INDEX][0];
+            NS_TEST_EXPECT_MSG_EQ_TOL(std::cos(DegreesToRadians(aod)),
+                                      1.0,
+                                      1e-9,
+                                      "The first cluster should depart along the LOS");
+            NS_TEST_EXPECT_MSG_EQ_TOL(std::cos(DegreesToRadians(aoa)),
+                                      -1.0,
+                                      1e-9,
+                                      "The first cluster should arrive along the LOS");
+        }
+        Simulator::Destroy();
+    }
+};
 
 /**
  * @ingroup spectrum-tests
@@ -4644,8 +4789,10 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
     AddTestCase(new ThreeGppShadowFadingLspCorrelationTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppFloorSpatialConsistencyTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppIndoorLosLspOrderingTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppNlosvLosRayTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppRmaZodOffsetTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUmiZsdHeightTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppV2vHighwayNlosTableTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppSubClusterMappingTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppLosBlockageAttenuationTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppWeakClusterRemovalTest(), TestCase::Duration::QUICK);
