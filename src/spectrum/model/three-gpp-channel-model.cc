@@ -329,17 +329,115 @@ static constexpr std::array<std::array<double, 7>, 7> sqrtC_NTN_Urban_LOS = {{
 }};
 
 /**
- * The square root matrix for <em>NTN Urban NLOS</em>, which is generated
- * using the Cholesky decomposition according to 3GPP TR 38.811 v15.4.0 table 6.7.2-4 and follows
+ * The square root matrix for <em>NTN Urban NLOS S Band</em>, which is generated
+ * using the Cholesky decomposition according to 3GPP TR 38.811 v15.4.0 table 6.7.2-4a and follows
  * the order of [SF, K, DS, ASD, ASA, ZSD, ZSA], with an uncorrelated K entry (no
  * K-factor).
  *
  * The square root matrix is dependent on the elevation angle, thus requiring a map.
- *
- * The Matlab file to generate the matrices can be found in
- * https://github.com/nyuwireless-unipd/ns3-mmwave/blob/master/src/mmwave/model/BeamFormingMatrix/SqrtMatrix.m
  */
-static const std::map<int, std::array<std::array<double, 7>, 7>> sqrtC_NTN_Urban_NLOS{
+static const std::map<int, std::array<std::array<double, 7>, 7>> sqrtC_NTN_Urban_NLOS_S{
+    {10,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.22, 0, 0.9755, 0, 0, 0, 0},
+         {-0.48, 0, 0.44531, 0.755843, 0, 0, 0},
+         {-0.05, 0, 0.378268, 0.287829, 0.878389, 0, 0},
+         {-0.02, 0, 0.702819, 0.261202, 0.0659899, 0.658076, 0},
+         {-0.31, 0, -0.0186571, -0.119723, 0.075157, 0.00490036, 0.939971},
+     }}},
+    {20,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.26, 0, 0.965609, 0, 0, 0, 0},
+         {-0.53, 0, 0.333676, 0.77959, 0, 0, 0},
+         {-0.04, 0, 0.362051, 0.330933, 0.870518, 0, 0},
+         {0, 0, 0.745644, 0.296562, 0.0251532, 0.596183, 0},
+         {-0.33, 0, 0.00434959, -0.0851106, 0.164719, 0.0970409, 0.920482},
+     }}},
+    {30,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.21, 0, 0.977701, 0, 0, 0, 0},
+         {-0.52, 0, 0.461081, 0.71903, 0, 0, 0},
+         {-0.04, 0, 0.267566, 0.258446, 0.927369, 0, 0},
+         {0.01, 0, 0.697657, 0.394314, 0.0558805, 0.595457, 0},
+         {-0.33, 0, 0.0211721, -0.0714325, 0.172096, 0.129445, 0.916066},
+     }}},
+    {40,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.25, 0, 0.968246, 0, 0, 0, 0},
+         {-0.52, 0, 0.40279, 0.753233, 0, 0, 0},
+         {-0.04, 0, 0.289183, 0.308961, 0.905161, 0, 0},
+         {0, 0, 0.702301, 0.367907, 0.0588155, 0.606596, 0},
+         {-0.33, 0, 0.00774597, -0.0460946, 0.142297, 0.12059, 0.924189},
+     }}},
+    {50,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.21, 0, 0.977701, 0, 0, 0, 0},
+         {-0.54, 0, 0.497698, 0.678746, 0, 0, 0},
+         {-0.03, 0, 0.208346, 0.162221, 0.964042, 0, 0},
+         {0.01, 0, 0.656744, 0.43984, 0.105928, 0.603247, 0},
+         {-0.38, 0, -0.112304, -0.24944, 0.189268, 0.260623, 0.822813},
+     }}},
+    {60,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.19, 0, 0.981784, 0, 0, 0, 0},
+         {-0.51, 0, 0.502249, 0.698317, 0, 0, 0},
+         {-0.05, 0, 0.234777, 0.123989, 0.962812, 0, 0},
+         {0.01, 0, 0.663995, 0.388948, 0.0793343, 0.633589, 0},
+         {-0.39, 0, -0.228258, -0.27818, 0.216637, 0.199614, 0.794756},
+     }}},
+    {70,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.19, 0, 0.981784, 0, 0, 0, 0},
+         {-0.5, 0, 0.51437, 0.696724, 0, 0, 0},
+         {-0.02, 0, 0.220211, 0.138835, 0.965314, 0, 0},
+         {-0.02, 0, 0.648004, 0.440184, 0.0267157, 0.620657, 0},
+         {-0.37, 0, -0.204016, -0.301497, 0.061519, 0.170584, 0.83528},
+     }}},
+    {80,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.2, 0, 0.979796, 0, 0, 0, 0},
+         {-0.48, 0, 0.483774, 0.731821, 0, 0, 0},
+         {-0.01, 0, 0.242908, 0.14715, 0.958771, 0, 0},
+         {-0.08, 0, 0.606249, 0.352972, 0.0104276, 0.708071, 0},
+         {-0.37, 0, -0.371506, -0.352374, -0.0642556, -0.0272949, 0.772038},
+     }}},
+    {90,
+     {{
+         {1, 0, 0, 0, 0, 0, 0},
+         {0, 1, 0, 0, 0, 0, 0},
+         {-0.2, 0, 0.979796, 0, 0, 0, 0},
+         {-0.43, 0, 0.565424, 0.703844, 0, 0, 0},
+         {0, 0, 0.244949, 0.101585, 0.964199, 0, 0},
+         {-0.12, 0, 0.516434, 0.42111, 0.114833, 0.726894, 0},
+         {-0.36, 0, -0.267403, -0.31769, -0.375677, -0.121313, 0.736287},
+     }}},
+};
+
+/**
+ * The square root matrix for <em>NTN Urban NLOS Ka Band</em>, which is generated
+ * using the Cholesky decomposition according to 3GPP TR 38.811 v15.4.0 table 6.7.2-4b and follows
+ * the order of [SF, K, DS, ASD, ASA, ZSD, ZSA], with an uncorrelated K entry (no
+ * K-factor).
+ *
+ * The square root matrix is dependent on the elevation angle, thus requiring a map.
+ */
+static const std::map<int, std::array<std::array<double, 7>, 7>> sqrtC_NTN_Urban_NLOS_Ka{
     {10,
      {{
          {1, 0, 0, 0, 0, 0, 0},
@@ -858,7 +956,7 @@ static const std::map<std::string, std::map<int, std::array<float, 22>>> NTNUrba
     {"Ka",
      {
          {10, {-8.52, 0.92, -3.18, 0.79, -0.4, 0.77, -0.67, 2.22, -2.61, 2.41, 40.18,
-               16.99, 2.5,  8.0,   4.0,  4.0,  20.0, 1.6,   0.09, 11.8,  1.14, 3.0}},
+               16.99, 2.5,  8.0,   4.0,  4.0,  20.0, 1.6,   0.09, 11.78, 1.14, 3.0}},
          {20, {-8.59, 0.79, -3.05, 0.87, -0.15, 0.97, -0.34, 3.04, -2.82, 2.59, 23.62,
                18.96, 2.5,  8.0,   4.0,  3.0,   20.0, 1.6,   0.09, 11.6,  2.78, 3.0}},
          {30, {-8.51, 0.65, -2.98, 1.04, -0.18, 1.58, 0.07, 1.33, -2.48, 1.02, 12.48,
@@ -887,24 +985,24 @@ static const std::map<std::string, std::map<int, std::array<float, 22>>> NTNUrba
 static const std::map<std::string, std::map<int, std::array<float, 22>>> NTNUrbanNLOS{
     {"S",
      {
-         {10, {-7.24, 1.26, -1.58, 0.89, 0.13, 2.99, -1.13, 2.66, -2.87, 2.76, 0.0,
-               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 1.6,   0.08, 14.72, 1.57, 3.0}},
-         {20, {-7.7, 0.99, -1.67, 0.89, 0.19, 3.12, 0.49, 2.03, -2.68, 2.76, 0.0,
-               0.0,  2.3,  7.0,   3.0,  3.0,  20.0, 1.6,  0.1,  14.62, 4.3,  3.0}},
-         {30, {-7.82, 0.86, -1.84, 1.3, 0.44, 2.69, 0.95, 1.54, -2.12, 1.54, 0.0,
-               0.0,   2.3,  7.0,   3.0, 3.0,  20.0, 1.6,  0.14, 16.4,  6.64, 3.0}},
-         {40, {-8.04, 0.75, -2.02, 1.15, 0.48, 2.45, 1.15, 1.02, -2.27, 1.77, 0.0,
-               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 1.6,  0.22, 17.86, 9.21, 3.0}},
-         {50, {-8.08, 0.77, -2.06, 1.23, 0.56, 2.17, 1.14, 1.61, -2.5,  2.36,  0.0,
-               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 1.6,  0.31, 19.74, 10.32, 3.0}},
-         {60, {-8.1, 0.76, -1.99, 1.02, 0.55, 1.93, 1.13, 1.84, -2.47, 2.33, 0.0,
-               0.0,  2.3,  7.0,   3.0,  3.0,  20.0, 1.6,  0.49, 19.73, 10.3, 3.0}},
-         {70, {-8.16, 0.73, -2.19, 1.78, 0.48, 1.72, 1.16, 1.81, -2.83, 2.84, 0.0,
-               0.0,   2.3,  7.0,   3.0,  2.0,  20.0, 1.6,  0.97, 20.5,  10.2, 3.0}},
-         {80, {-8.03, 0.79, -1.88, 1.55, 0.53, 1.51, 1.28, 1.35, -2.82, 2.87,  0.0,
-               0.0,   2.3,  7.0,   3.0,  2.0,  20.0, 1.6,  1.52, 26.16, 12.27, 3.0}},
-         {90, {-8.33, 0.7, -2.0, 1.4, 0.32, 1.2,  1.42, 0.6,  -4.55, 4.27,  0.0,
-               0.0,   2.3, 7.0,  3.0, 2.0,  20.0, 1.6,  5.36, 25.83, 12.75, 3.0}},
+         {10, {-7.21, 1.19, -1.55, 0.87, 0.17, 2.97, -0.97, 2.35, -2.86, 2.77, 0.0,
+               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 3.9,   0.08, 15.07, 1.66, 3.0}},
+         {20, {-7.63, 0.98, -1.61, 0.88, 0.32, 2.99, 0.49, 2.11, -2.64, 2.79, 0.0,
+               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 3.9,  0.1,  16.2,  4.71, 3.0}},
+         {30, {-7.75, 0.84, -1.73, 1.15, 0.52, 2.71, 1.03, 1.29, -2.05, 1.53, 0.0,
+               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 3.9,  0.14, 18.14, 7.33, 3.0}},
+         {40, {-7.97, 0.73, -1.95, 1.13, 0.61, 2.26, 1.12, 1.45, -2.18, 1.67, 0.0,
+               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 3.9,  0.23, 19.96, 9.82, 3.0}},
+         {50, {-7.99, 0.73, -1.94, 1.21, 0.68, 2.08, 1.3, 1.07, -2.24, 1.95,  0.0,
+               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 3.9, 0.33, 21.53, 11.52, 3.0}},
+         {60, {-8.01, 0.72, -1.88, 0.99, 0.64, 1.93, 1.32, 1.2,  -2.21, 1.87,  0.0,
+               0.0,   2.3,  7.0,   3.0,  3.0,  20.0, 3.9,  0.53, 22.44, 11.75, 3.0}},
+         {70, {-8.09, 0.71, -2.1, 1.77, 0.58, 1.71, 1.35, 1.1, -2.69, 2.72,  0.0,
+               0.0,   2.3,  7.0,  3.0,  2.0,  20.0, 3.9,  1.0, 23.59, 10.93, 3.0}},
+         {80, {-7.97, 0.78, -1.8, 1.54, 0.71, 0.96, 1.31, 1.35, -2.81, 2.98,  0.0,
+               0.0,   2.3,  7.0,  3.0,  2.0,  20.0, 3.9,  1.4,  26.57, 12.19, 3.0}},
+         {90, {-8.17, 0.67, -1.77, 1.4, 0.49, 1.16, 1.5, 0.56, -4.29, 4.37,  0.0,
+               0.0,   2.3,  7.0,   3.0, 2.0,  20.0, 3.9, 6.63, 32.7,  16.68, 3.0}},
      }},
     {"Ka",
      {
@@ -989,24 +1087,24 @@ static const std::map<std::string, std::map<int, std::array<float, 22>>> NTNSubu
 static const std::map<std::string, std::map<int, std::array<float, 22>>> NTNSuburbanNLOS{
     {"S",
      {
-         {10, {-7.43, 0.5, -2.89, 0.41, 1.49, 0.4,  0.81, 0.36, -3.09, 0.32, 0.0,
-               0.0,   2.3, 22.5,  5.0,  4.0,  20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
-         {20, {-7.63, 0.61, -2.76, 0.41, 1.24, 0.82, 1.06, 0.41, -2.93, 0.47, 0.0,
-               0.0,   2.3,  19.4,  8.5,  4.0,  20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
-         {30, {-7.86, 0.56, -2.64, 0.41, 1.06, 0.71, 1.12, 0.4, -2.91, 0.46, 0.0,
-               0.0,   2.3,  15.5,  10.0, 4.0,  20.0, 1.6,  0.0, 15.0,  7.0,  3.0}},
-         {40, {-7.96, 0.58, -2.41, 0.52, 0.91, 0.55, 1.14, 0.39, -2.78, 0.54, 0.0,
-               0.0,   2.3,  13.9,  10.6, 4.0,  20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
-         {50, {-7.98, 0.59, -2.42, 0.7,  0.98, 0.58, 1.29, 0.35, -2.7, 0.45, 0.0,
-               0.0,   2.3,  11.7,  10.0, 4.0,  20.0, 1.6,  0.0,  15.0, 7.0,  3.0}},
-         {60, {-8.45, 0.47, -2.53, 0.5, 0.49, 1.37, 1.38, 0.36, -3.03, 0.36, 0.0,
-               0.0,   2.3,  9.8,   9.1, 3.0,  20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
-         {70, {-8.21, 0.36, -2.35, 0.58, 0.73, 0.49, 1.36, 0.29, -2.9, 0.42, 0.0,
-               0.0,   2.3,  10.3,  9.1,  3.0,  20.0, 1.6,  0.0,  15.0, 7.0,  3.0}},
-         {80, {-8.69, 0.29, -2.31, 0.73, -0.04, 1.48, 1.38, 0.2, -3.2, 0.3, 0.0,
-               0.0,   2.3,  15.6,  9.1,  3.0,   20.0, 1.6,  0.0, 15.0, 7.0, 3.0}},
-         {90, {-8.69, 0.29, -2.31, 0.73, -0.04, 1.48, 1.38, 0.2, -3.2, 0.3, 0.0,
-               0.0,   2.3,  15.6,  9.1,  3.0,   20.0, 1.6,  0.0, 15.0, 7.0, 3.0}},
+         {10, {-7.91, 1.42, -3.54, 1.8, 0.91, 1.7,  -1.9, 1.63, -2.01, 1.79, 0.0,
+               0.0,   2.28, 20.6,  8.5, 4.0,  20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
+         {20, {-8.39, 1.46, -3.63, 1.43, 0.7, 1.33, -1.7, 1.24, -1.67, 1.31, 0.0,
+               0.0,   2.33, 16.7,  12.0, 4.0, 20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
+         {30, {-8.69, 1.46, -3.66, 1.68, 0.38, 1.52, -1.75, 1.54, -1.75, 1.42, 0.0,
+               0.0,   2.43, 13.2,  12.8, 4.0,  20.0, 1.6,   0.0,  15.0,  7.0,  3.0}},
+         {40, {-8.59, 1.21, -3.66, 1.48, 0.3, 1.46, -1.8, 1.25, -1.49, 1.28, 0.0,
+               0.0,   2.26, 11.3,  13.8, 4.0, 20.0, 1.6,  0.0,  15.0,  7.0,  3.0}},
+         {50, {-8.64, 1.18, -3.66, 1.55, 0.28, 1.44, -1.8, 1.21, -1.53, 1.4, 0.0,
+               0.0,   2.71, 9.6,   12.5, 4.0,  20.0, 1.6,  0.0,  15.0,  7.0, 3.0}},
+         {60, {-8.74, 1.13, -3.57, 1.38, 0.23, 1.44, -1.85, 1.2, -1.57, 1.24, 0.0,
+               0.0,   2.1,  7.5,   11.2, 3.0,  20.0, 1.6,   0.0, 15.0,  7.0,  3.0}},
+         {70, {-8.98, 1.37, -3.18, 1.62, 0.1, 1.24, -1.45, 1.38, -1.48, 0.98, 0.0,
+               0.0,   2.19, 9.1,   10.1, 3.0, 20.0, 1.6,   0.0,  15.0,  7.0,  3.0}},
+         {80, {-9.28, 1.5,  -2.71, 1.63, 0.04, 1.04, -1.19, 1.58, -1.62, 0.88, 0.0,
+               0.0,   2.06, 11.7,  13.1, 3.0,  20.0, 1.6,   0.0,  15.0,  7.0,  3.0}},
+         {90, {-9.28, 1.5,  -2.71, 1.63, 0.04, 1.04, -1.19, 1.58, -1.62, 0.88, 0.0,
+               0.0,   2.06, 11.7,  13.1, 3.0,  20.0, 1.6,   0.0,  15.0,  7.0,  3.0}},
      }},
     {"Ka",
      {
@@ -2087,9 +2185,10 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
         std::string freqBand = fcGHz < 13 ? "S" : "Ka";
 
         double elevAngle = 0;
-        bool isSatellite = false; // flag to indicate if one of the two nodes is a satellite
-        // if so, parameters will be set accordingly to NOTE 8 of
-        // Table 6.7.2 from 3GPP 38.811 V15.4.0 (2020-09)
+        // Whether aMob (the departure side) or bMob (the arrival side) is a satellite,
+        // whose angle spreads are set by NOTE 8 of TR 38.811 Table 6.7.2
+        bool aIsSatellite = false;
+        bool bIsSatellite = false;
 
         Ptr<MobilityModel> aMobNonConst = ConstCast<MobilityModel>(aMob);
         Ptr<MobilityModel> bMobNonConst = ConstCast<MobilityModel>(bMob);
@@ -2111,7 +2210,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 elevAngle = aNTNMob->GetElevationAngle(bNTNMob);
                 if (bNTNMob->GetGeographicPosition().z > 50000)
                 {
-                    isSatellite = true;
+                    bIsSatellite = true;
                 }
             }
             else // a is the HAPS/Satellite
@@ -2119,7 +2218,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 elevAngle = bNTNMob->GetElevationAngle(aNTNMob);
                 if (aNTNMob->GetGeographicPosition().z > 50000)
                 {
-                    isSatellite = true;
+                    aIsSatellite = true;
                 }
             }
         }
@@ -2139,9 +2238,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 table3gpp->m_sigLgDS =
                     NTNDenseUrbanLOS.at(freqBand).at(elevAngleQuantized)[sigLgDS];
 
-                // table3gpp->m_uLgASD=-1.79769e+308;  //FOR SATELLITES
                 table3gpp->m_uLgASD = NTNDenseUrbanLOS.at(freqBand).at(elevAngleQuantized)[uLgASD];
-                // table3gpp->m_sigLgASD=0; //FOR SATELLITES
                 table3gpp->m_sigLgASD =
                     NTNDenseUrbanLOS.at(freqBand).at(elevAngleQuantized)[sigLgASD];
 
@@ -2152,9 +2249,7 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 table3gpp->m_sigLgZSA =
                     NTNDenseUrbanLOS.at(freqBand).at(elevAngleQuantized)[sigLgZSA];
 
-                // table3gpp->m_uLgZSD=-1.79769e+308;  //FOR SATELLITES
                 table3gpp->m_uLgZSD = NTNDenseUrbanLOS.at(freqBand).at(elevAngleQuantized)[uLgZSD];
-                // table3gpp->m_sigLgZSD= 0; //FOR SATELLITES
                 table3gpp->m_sigLgZSD =
                     NTNDenseUrbanLOS.at(freqBand).at(elevAngleQuantized)[sigLgZSD];
 
@@ -2184,7 +2279,6 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
             }
             else if (channelCondition->IsNlos())
             {
-                NS_LOG_UNCOND("Dense Urban NLOS");
                 table3gpp->m_uLgDS = NTNDenseUrbanNLOS.at(freqBand).at(elevAngleQuantized)[uLgDS];
                 table3gpp->m_sigLgDS =
                     NTNDenseUrbanNLOS.at(freqBand).at(elevAngleQuantized)[sigLgDS];
@@ -2290,12 +2384,13 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 table3gpp->m_perClusterShadowingStd =
                     NTNUrbanNLOS.at(freqBand).at(elevAngleQuantized)[perClusterShadowingStd];
 
+                const auto& sqrtC =
+                    freqBand == "S" ? sqrtC_NTN_Urban_NLOS_S : sqrtC_NTN_Urban_NLOS_Ka;
                 for (uint8_t row = 0; row < 7; row++)
                 {
                     for (uint8_t column = 0; column < 7; column++)
                     {
-                        table3gpp->m_sqrtC[row][column] =
-                            sqrtC_NTN_Urban_NLOS.at(elevAngleQuantized)[row][column];
+                        table3gpp->m_sqrtC[row][column] = sqrtC.at(elevAngleQuantized)[row][column];
                     }
                 }
             }
@@ -2473,14 +2568,24 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
                 }
             }
         }
-        // Parameters that should be set to -inf are instead set to the minimum
-        // value of double
-        if (isSatellite)
+        // NOTE 8: the departure angle spreads of a satellite are zero, that is
+        // lgASD and lgZSD are -inf with zero standard deviations
+        if (aIsSatellite || bIsSatellite)
         {
-            table3gpp->m_uLgASD = std::numeric_limits<double>::min();
+            table3gpp->m_uLgASD = -std::numeric_limits<double>::infinity();
             table3gpp->m_sigLgASD = 0;
-            table3gpp->m_uLgZSD = std::numeric_limits<double>::min();
+            table3gpp->m_uLgZSD = -std::numeric_limits<double>::infinity();
             table3gpp->m_sigLgZSD = 0;
+        }
+        // The tables are written with the satellite as the departure side, but the
+        // lower node id is the departure side of the generation: the LSPs of a
+        // satellite with the higher id are drawn as tabulated and then swapped.
+        if (bIsSatellite)
+        {
+            table3gpp->m_swapAngleSpreads = true;
+            std::swap(table3gpp->m_cASD, table3gpp->m_cASA);
+            table3gpp->m_cZSD = table3gpp->m_cZSA;
+            table3gpp->m_cZSA = 0;
         }
     }
     else
@@ -2749,8 +2854,9 @@ ThreeGppChannelModel::GetLspCorrelationDistances(std::array<double, 7>& los,
     // (meters), in canonical parameter order [SF,K,DS,ASD,ASA,ZSD,ZSA]. The
     // NLOS/O2I columns have no K entry, so theirs is a 0 placeholder.
     // The V2V distances of TR 37.885 Table 6.2.3-1 are those of UMi; NLOSv
-    // links take the NLOS ones, as in that table. Scenarios without a column
-    // (NTN) fall back to the UMa distances.
+    // links take the NLOS ones, as in that table. The TR 38.811 Tables
+    // 6.7.2-1a to 6.7.2-8b of the NTN scenarios take the UMa distances, and
+    // the RMa ones for NTN-Rural.
     los = {37, 12, 30, 18, 15, 15, 15};
     nlos = {50, 0, 40, 50, 50, 50, 50};
     o2i = {7, 0, 10, 11, 17, 25, 25};
@@ -2761,7 +2867,7 @@ ThreeGppChannelModel::GetLspCorrelationDistances(std::array<double, 7>& los,
         nlos = {13, 0, 10, 10, 9, 10, 10};
         o2i = {7, 0, 10, 11, 17, 25, 25};
     }
-    else if (m_scenario == "RMa")
+    else if (m_scenario == "RMa" || m_scenario == "NTN-Rural")
     {
         los = {37, 40, 50, 25, 35, 15, 15};
         nlos = {120, 0, 36, 30, 40, 50, 50};
@@ -2962,6 +3068,11 @@ ThreeGppChannelModel::GenerateLSPs(Ptr<const ChannelCondition> channelCondition,
     lsps.ASA = std::min(lsps.ASA, 104.0);
     lsps.ZSD = std::min(lsps.ZSD, 52.0);
     lsps.ZSA = std::min(lsps.ZSA, 52.0);
+    if (table3gpp->m_swapAngleSpreads)
+    {
+        std::swap(lsps.ASD, lsps.ASA);
+        std::swap(lsps.ZSD, lsps.ZSA);
+    }
     NS_LOG_INFO("K-factor=" << lsps.kFactor << ", DS=" << lsps.DS << ", ASD=" << lsps.ASD
                             << ", ASA=" << lsps.ASA << ", ZSD=" << lsps.ZSD
                             << ", ZSA=" << lsps.ZSA);
