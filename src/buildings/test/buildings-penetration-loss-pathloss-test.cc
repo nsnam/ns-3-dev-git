@@ -47,7 +47,8 @@ using O2ILH = ChannelCondition::O2iLowHighConditionValue;
  * based on the material of the building walls, as specified
  * in Table 7.4.3-1 and Table 7.4.3-2.
  * For the O2I condition with frequencies below 6GHz, the calculation
- * is done considering the backward compatibility model in Table 7.4.3-3.
+ * is done considering the backward compatibility model in Table 7.4.3-3
+ * for UMa and UMi, and the low-loss model of Table 7.4.3-2 for RMa.
  * In both cases, we check if the calculated received power is within
  * the expected normal distribution.
  *
@@ -154,8 +155,8 @@ BuildingsPenetrationLossesTestCase::DoRun()
         {{0, 0, 10.0}, { 50, 15, 1.5}, 30, 6e9, UMi, O2ILH::HIGH, -100.0, 5.3}, // UMi O2O unblocked
         {{0, 0, 10.0}, {1000, 0, 1.5}, 30, 6e9, UMi, O2ILH::HIGH, -119.0, 5.3}, // UMi O2O blocked
         // Sub-6GHz, pedestrian, legacy O2I
-        {{0, 0, 35.0}, {  10, 0, 1.5},  0, 5e9, RMa, O2ILH::HIGH,  -97.0, 0.1}, // RMa O2I
-        {{0, 0, 35.0}, { 100, 0, 1.5},  0, 5e9, RMa, O2ILH::HIGH, -115.0, 0.1}, // RMa O2I
+        {{0, 0, 35.0}, {  10, 0, 1.5},  0, 5e9, RMa, O2ILH::HIGH,  -92.0, 4.5}, // RMa O2I
+        {{0, 0, 35.0}, { 100, 0, 1.5},  0, 5e9, RMa, O2ILH::HIGH, -111.0, 4.5}, // RMa O2I
         {{0, 0, 10.0}, { 50, 15, 1.5},  0, 5e9, RMa, O2ILH::HIGH,  -96.0, 0.1}, // RMa O2O unblocked
         {{0, 0, 10.0}, {1000, 0, 1.5},  0, 5e9, RMa, O2ILH::HIGH, -108.0, 0.1}, // RMa O2O blocked
         {{0, 0, 25.0}, {  10, 0, 1.5},  0, 5e9, UMa, O2ILH::HIGH, -108.0, 3.6}, // UMa O2I
@@ -167,8 +168,8 @@ BuildingsPenetrationLossesTestCase::DoRun()
         {{0, 0, 10.0}, { 50, 15, 1.5},  0, 5e9, UMi, O2ILH::HIGH,  -98.0, 0.1}, // UMi O2O unblocked
         {{0, 0, 10.0}, {1000, 0, 1.5},  0, 5e9, UMi, O2ILH::HIGH, -119.0, 0.1}, // UMi O2O blocked
         // Sub-6GHz, vehicles, legacy O2I
-        {{0, 0, 35.0}, {  10, 0, 1.5}, 30, 5e9, RMa, O2ILH::HIGH,  -97.0, 0.1}, // RMa O2I
-        {{0, 0, 35.0}, { 100, 0, 1.5}, 30, 5e9, RMa, O2ILH::HIGH, -115.0, 0.1}, // RMa O2I
+        {{0, 0, 35.0}, {  10, 0, 1.5}, 30, 5e9, RMa, O2ILH::HIGH,  -92.0, 4.5}, // RMa O2I
+        {{0, 0, 35.0}, { 100, 0, 1.5}, 30, 5e9, RMa, O2ILH::HIGH, -111.0, 4.5}, // RMa O2I
         {{0, 0, 10.0}, { 50, 15, 1.5}, 30, 5e9, RMa, O2ILH::HIGH,  -96.0, 5.0}, // RMa O2O unblocked
         {{0, 0, 10.0}, {1000, 0, 1.5}, 30, 5e9, RMa, O2ILH::HIGH, -108.0, 5.0}, // RMa O2O blocked
         {{0, 0, 25.0}, {  10, 0, 1.5}, 30, 5e9, UMa, O2ILH::HIGH, -108.0, 3.6}, // UMa O2I

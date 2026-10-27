@@ -825,7 +825,9 @@ environments, i.e., indoor, outdoor urban and rural, for frequencies between
   * `Channel condition models <propagation.html#threegppchannelconditionmodel>`_ (3GPP TR 38.901, Sec. 7.4.2)
   * O2I Low/High Building penetration losses (3GPP TR 38.901, Sec. 7.4.3.1).
     The Low/High Building penetration losses can be enabled for UEs that are in
-    O2I channel condition state.
+    O2I channel condition state. Below 6 GHz, the UMa and UMi-Street Canyon O2I
+    links use instead the model of Table 7.4.3-3, while the RMa ones keep the
+    low-loss model, the only one applicable to RMa.
     For determining the O2O/O2I state in ns-3 there are two possible scenario setups:
     1) ns-3 buildings and :cpp:class:`BuildingsChannelConditionModel` are used.
     Then the O2I condition is calculated based on the buildings in the scenario.

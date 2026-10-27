@@ -1482,6 +1482,295 @@ ThreeGppShadowingStdTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Channel condition model returning the same condition for every link, so that
+ * tests can set the state of their links and change it between evaluations.
+ */
+class FixedConditionModel : public ChannelConditionModel
+{
+  public:
+    Ptr<ChannelCondition> m_cond{CreateObject<ChannelCondition>()}; ///< the condition
+
+    Ptr<ChannelCondition> GetChannelCondition(Ptr<const MobilityModel> a,
+                                              Ptr<const MobilityModel> b) const override
+    {
+        return m_cond;
+    }
+
+    int64_t AssignStreams(int64_t stream) override
+    {
+        return 0;
+    }
+};
+
+/**
+ * @ingroup propagation-tests
+ *
+ * Test case for the O2I penetration loss of a static link whose building type
+ * changes with the same LOS state, as when the channel condition model redraws
+ * the condition of a link. The link must take the loss of its new building
+ * type, instead of keeping the one drawn with the low-loss (or high-loss)
+ * model of TR 38.901 Table 7.4.3-2.
+ */
+class ThreeGppO2iBuildingTypeChangeTestCase : public TestCase
+{
+  public:
+    ThreeGppO2iBuildingTypeChangeTestCase()
+        : TestCase("Test the O2I penetration loss of a link whose building type changes")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Compute the mean O2I penetration loss of new links, and of the same links
+     * after their building type changed.
+     *
+     * @param first The building type of the new links.
+     * @param second The building type after the change.
+     * @return The mean losses in dB, of the new links and after the change.
+     */
+    std::pair<double, double> MeanO2iLosses(ChannelCondition::O2iLowHighConditionValue first,
+                                            ChannelCondition::O2iLowHighConditionValue second);
+
+    static constexpr uint32_t NUM_LINKS = 1000;  ///< number of links of each mean
+    Ptr<FixedConditionModel> m_condModel;        ///< channel condition model of the links
+    Ptr<ThreeGppPropagationLossModel> m_lossOn;  ///< loss model with the O2I losses
+    Ptr<ThreeGppPropagationLossModel> m_lossOff; ///< loss model without the O2I losses
+};
+
+std::pair<double, double>
+ThreeGppO2iBuildingTypeChangeTestCase::MeanO2iLosses(
+    ChannelCondition::O2iLowHighConditionValue first,
+    ChannelCondition::O2iLowHighConditionValue second)
+{
+    NodeContainer nodes;
+    nodes.Create(2 * NUM_LINKS);
+    double meanFirst = 0;
+    double meanSecond = 0;
+    for (uint32_t i = 0; i < NUM_LINKS; i++)
+    {
+        auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        nodes.Get(2 * i)->AggregateObject(bsMob);
+        nodes.Get(2 * i + 1)->AggregateObject(utMob);
+        bsMob->SetPosition(Vector(0, 0, 25));
+        utMob->SetPosition(Vector(200, 0, 1.5));
+        m_condModel->m_cond->SetO2iLowHighCondition(first);
+        meanFirst +=
+            (m_lossOff->CalcRxPower(0, bsMob, utMob) - m_lossOn->CalcRxPower(0, bsMob, utMob)) /
+            NUM_LINKS;
+        m_condModel->m_cond->SetO2iLowHighCondition(second);
+        meanSecond +=
+            (m_lossOff->CalcRxPower(0, bsMob, utMob) - m_lossOn->CalcRxPower(0, bsMob, utMob)) /
+            NUM_LINKS;
+    }
+    return {meanFirst, meanSecond};
+}
+
+void
+ThreeGppO2iBuildingTypeChangeTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    m_condModel = CreateObject<FixedConditionModel>();
+    m_condModel->m_cond->SetLosCondition(ChannelCondition::NLOS);
+    m_condModel->m_cond->SetO2iCondition(ChannelCondition::O2I);
+    ObjectFactory lossFactory("ns3::ThreeGppUmaPropagationLossModel");
+    lossFactory.Set("Frequency", DoubleValue(28e9));
+    lossFactory.Set("ShadowingEnabled", BooleanValue(false));
+    lossFactory.Set("ChannelConditionModel", PointerValue(m_condModel));
+    m_lossOn = lossFactory.Create<ThreeGppPropagationLossModel>();
+    lossFactory.Set("BuildingPenetrationLossesEnabled", BooleanValue(false));
+    m_lossOff = lossFactory.Create<ThreeGppPropagationLossModel>();
+
+    const auto [lowFresh, lowToHigh] =
+        MeanO2iLosses(ChannelCondition::O2iLowHighConditionValue::LOW,
+                      ChannelCondition::O2iLowHighConditionValue::HIGH);
+    const auto [highFresh, highToLow] =
+        MeanO2iLosses(ChannelCondition::O2iLowHighConditionValue::HIGH,
+                      ChannelCondition::O2iLowHighConditionValue::LOW);
+    // At 28 GHz the mean losses differ by about 24 dB; the standard error of
+    // the means is below 0.3 dB (6.5 dB deviation and 25 m indoor distance).
+    NS_TEST_ASSERT_MSG_GT(highFresh - lowFresh, 15, "Low and high loss models not distinct");
+    NS_TEST_EXPECT_MSG_EQ_TOL(lowToHigh, highFresh, 1.5, "Link from low to high loss");
+    NS_TEST_EXPECT_MSG_EQ_TOL(highToLow, lowFresh, 1.5, "Link from high to low loss");
+
+    m_condModel = nullptr;
+    m_lossOn = nullptr;
+    m_lossOff = nullptr;
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
+ * Test case for the O2I building penetration loss of the RMa links below 6 GHz.
+ * TR 38.901 Sec. 7.4.3.1 only defines the model of Table 7.4.3-3 (20 dB plus
+ * the indoor loss) for UMa and UMi, while the low-loss model of Table 7.4.3-2
+ * is the only one applicable to RMa. The mean and the standard deviation of the
+ * loss over many links are compared with the ones of the low-loss model.
+ */
+class ThreeGppRmaO2iSub6GhzTestCase : public TestCase
+{
+  public:
+    ThreeGppRmaO2iSub6GhzTestCase()
+        : TestCase("Test that the RMa O2I links below 6 GHz use the low-loss model")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Compute the O2I penetration loss of new links.
+     *
+     * @param frequency The carrier frequency in Hz.
+     * @return The loss in dB of each link.
+     */
+    std::vector<double> GetO2iLosses(double frequency) const;
+
+    const uint32_t m_numLinks{4000}; ///< number of links of each frequency
+    const double m_lossStd{4.4};     ///< standard deviation of the low-loss model in dB
+    const double m_maxDistance2dIn{
+        10}; ///< upper bound in m of the uniform variables of the 2D-in distance
+};
+
+std::vector<double>
+ThreeGppRmaO2iSub6GhzTestCase::GetO2iLosses(double frequency) const
+{
+    auto condModel = CreateObject<FixedConditionModel>();
+    condModel->m_cond->SetLosCondition(ChannelCondition::NLOS);
+    condModel->m_cond->SetO2iCondition(ChannelCondition::O2I);
+    condModel->m_cond->SetO2iLowHighCondition(ChannelCondition::LOW);
+    ObjectFactory factory("ns3::ThreeGppRmaPropagationLossModel");
+    factory.Set("Frequency", DoubleValue(frequency));
+    factory.Set("ShadowingEnabled", BooleanValue(false));
+    factory.Set("ChannelConditionModel", PointerValue(condModel));
+    auto lossOn = factory.Create<ThreeGppPropagationLossModel>();
+    factory.Set("BuildingPenetrationLossesEnabled", BooleanValue(false));
+    auto lossOff = factory.Create<ThreeGppPropagationLossModel>();
+
+    auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+    bsMob->SetPosition(Vector(0, 0, 35));
+    CreateObject<Node>()->AggregateObject(bsMob);
+    std::vector<double> losses;
+    while (losses.size() < m_numLinks)
+    {
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(200, 0, 1.5));
+        CreateObject<Node>()->AggregateObject(utMob);
+        losses.push_back(lossOff->CalcRxPower(0, bsMob, utMob) -
+                         lossOn->CalcRxPower(0, bsMob, utMob));
+    }
+    return losses;
+}
+
+void
+ThreeGppRmaO2iSub6GhzTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    for (const double frequency : {0.7e9, 3.5e9, 7e9})
+    {
+        const auto losses = GetO2iLosses(frequency);
+        const double mean = std::accumulate(losses.begin(), losses.end(), 0.0) / m_numLinks;
+        const double meanSquare =
+            std::inner_product(losses.begin(), losses.end(), losses.begin(), 0.0) / m_numLinks;
+
+        // TR 38.901 Tables 7.4.3-1 and 7.4.3-2: 30% of standard multi-pane glass
+        // and 70% of concrete, and 0.5 dB/m over the 2D-in distance, the minimum
+        // of two uniform variables, whose mean and variance are 1/3 and 1/18 of
+        // their range and of its square.
+        const double fcGhz = frequency / 1e9;
+        const double glassLoss = 2 + 0.2 * fcGhz;
+        const double concreteLoss = 5 + 4 * fcGhz;
+        const double wallLoss = 5 - 10 * std::log10(0.3 * std::pow(10, -glassLoss / 10) +
+                                                    0.7 * std::pow(10, -concreteLoss / 10));
+        const double expectedMean = wallLoss + 0.5 * m_maxDistance2dIn / 3;
+        const double expectedStd = std::hypot(m_lossStd, 0.5 * m_maxDistance2dIn / std::sqrt(18.0));
+
+        // 4 standard errors of the mean and of the standard deviation
+        NS_TEST_EXPECT_MSG_EQ_TOL(mean,
+                                  expectedMean,
+                                  4 * expectedStd / std::sqrt(m_numLinks),
+                                  "Mean RMa O2I loss at " << fcGhz << " GHz");
+        NS_TEST_EXPECT_MSG_EQ_TOL(std::sqrt(meanSquare - mean * mean),
+                                  expectedStd,
+                                  4 * expectedStd / std::sqrt(2.0 * m_numLinks),
+                                  "Standard deviation of the RMa O2I loss at " << fcGhz << " GHz");
+    }
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
+ * Test case for the O2I vehicular penetration loss of TR 38.901 Sec. 7.4.3.2:
+ * the loss drawn for a UT moving at vehicular speed must be kept after the UT
+ * slows down below 30 km/h and speeds up again, instead of dropping to 0 dB.
+ */
+class ThreeGppO2iVehicularLossTestCase : public TestCase
+{
+  public:
+    ThreeGppO2iVehicularLossTestCase()
+        : TestCase("Test that the vehicular loss of a UT is kept across speed changes")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ThreeGppO2iVehicularLossTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    auto condModel = CreateObject<FixedConditionModel>();
+    condModel->m_cond->SetLosCondition(ChannelCondition::NLOS);
+    condModel->m_cond->SetO2iCondition(ChannelCondition::O2O);
+    auto lossModel = CreateObject<ThreeGppUmaPropagationLossModel>();
+    lossModel->SetAttribute("Frequency", DoubleValue(3.5e9));
+    lossModel->SetAttribute("ShadowingEnabled", BooleanValue(false));
+    lossModel->SetChannelConditionModel(condModel);
+
+    uint32_t lost = 0;
+    const uint32_t numUts = 100;
+    for (uint32_t i = 0; i < numUts; i++)
+    {
+        Ptr<Node> bs = CreateObject<Node>();
+        auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+        bsMob->SetPosition(Vector(0, 0, 25));
+        bs->AggregateObject(bsMob);
+        Ptr<Node> ut = CreateObject<Node>();
+        auto utMob = CreateObject<ConstantVelocityMobilityModel>();
+        utMob->SetPosition(Vector(200, 0, 1.5));
+        ut->AggregateObject(utMob);
+
+        // 15 m/s = 54 km/h, then 5 m/s = 18 km/h; the time does not advance
+        utMob->SetVelocity(Vector(0, 15, 0));
+        const double fast = lossModel->CalcRxPower(0, bsMob, utMob);
+        utMob->SetVelocity(Vector(0, 5, 0));
+        const double slow = lossModel->CalcRxPower(0, bsMob, utMob);
+        utMob->SetVelocity(Vector(0, 15, 0));
+        const double fastAgain = lossModel->CalcRxPower(0, bsMob, utMob);
+        NS_TEST_EXPECT_MSG_EQ_TOL(fastAgain, fast, 1e-9, "Vehicular loss changed, UT " << i);
+        lost += (std::abs(fastAgain - slow) < 1e-9);
+    }
+    // the loss is N(9, 5) dB, so it is never 0 for a UT
+    NS_TEST_EXPECT_MSG_EQ(lost, 0, "UTs lost their vehicular loss after slowing down");
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test case for the shadowing of O2I links with the inter-UE spatial consistency
  * disabled, where each link correlates its shadowing with its previous
  * evaluation. A moving O2I link must decorrelate with the O2I correlation
@@ -1497,26 +1786,6 @@ class ThreeGppO2iShadowingMapTestCase : public TestCase
 
   private:
     void DoRun() override;
-
-    /**
-     * Channel condition model returning the same condition for every link.
-     */
-    class FixedConditionModel : public ChannelConditionModel
-    {
-      public:
-        Ptr<ChannelCondition> m_cond{CreateObject<ChannelCondition>()}; ///< the condition
-
-        Ptr<ChannelCondition> GetChannelCondition(Ptr<const MobilityModel> a,
-                                                  Ptr<const MobilityModel> b) const override
-        {
-            return m_cond;
-        }
-
-        int64_t AssignStreams(int64_t stream) override
-        {
-            return 0;
-        }
-    };
 
     /**
      * Compute the correlation of two sample vectors and the standard deviation
@@ -1963,6 +2232,9 @@ ThreeGppPropagationLossModelsTestSuite::ThreeGppPropagationLossModelsTestSuite()
     AddTestCase(new ThreeGppShadowingTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppShadowingStdTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppO2iShadowingMapTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppO2iBuildingTypeChangeTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppRmaO2iSub6GhzTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppO2iVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppShadowingFirstEvaluationTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppColocatedSpatialConsistencyTestCase, TestCase::Duration::QUICK);
 }

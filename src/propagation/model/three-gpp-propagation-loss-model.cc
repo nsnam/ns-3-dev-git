@@ -524,7 +524,7 @@ ThreeGppPropagationLossModel::DoCalcRxPower(double txPowerDbm,
          (cond->GetO2iCondition() == ChannelCondition::O2iConditionValue::I2I &&
           cond->GetLosCondition() == ChannelCondition::LosConditionValue::NLOS)))
     {
-        if (m_frequency < 6e9)
+        if (m_frequency < 6e9 && HasO2iSub6GhzPenetrationLoss())
         {
             // TR 38.901 has a backward compatibility O2I penetration loss for sub 6GHz channels
             rxPow -= GetO2iSub6GhzPenetrationLoss(a, b, cond->GetLosCondition());
@@ -684,7 +684,8 @@ ThreeGppPropagationLossModel::GetO2iLowPenetrationLoss(
     {
         // found the o2iLoss value in the map
         it = m_o2iLossMap.find(key);
-        newCondition = (it->second.m_condition != cond); // true if the condition changed
+        // true if the LOS/NLOS condition or the building type changed
+        newCondition = (it->second.m_condition != cond || !it->second.m_lowLoss);
     }
     else
     {
@@ -715,6 +716,7 @@ ThreeGppPropagationLossModel::GetO2iLowPenetrationLoss(
         // update the entry in the map
         it->second.m_o2iLoss = o2iLossValue;
         it->second.m_condition = cond;
+        it->second.m_lowLoss = true;
     }
     else
     {
@@ -762,7 +764,8 @@ ThreeGppPropagationLossModel::GetO2iHighPenetrationLoss(
     {
         // found the o2iLoss value in the map
         it = m_o2iLossMap.find(key);
-        newCondition = (it->second.m_condition != cond); // true if the condition changed
+        // true if the LOS/NLOS condition or the building type changed
+        newCondition = (it->second.m_condition != cond || it->second.m_lowLoss);
     }
     else
     {
@@ -795,6 +798,7 @@ ThreeGppPropagationLossModel::GetO2iHighPenetrationLoss(
         // update the entry in the map
         it->second.m_o2iLoss = o2iLossValue;
         it->second.m_condition = cond;
+        it->second.m_lowLoss = false;
     }
     else
     {
@@ -1023,6 +1027,12 @@ ThreeGppPropagationLossModel::GetO2iDistance2dInSub6GhzMax() const
     return 0;
 }
 
+bool
+ThreeGppPropagationLossModel::HasO2iSub6GhzPenetrationLoss() const
+{
+    return true;
+}
+
 void
 ThreeGppPropagationLossModel::ClearO2iLossCacheMap()
 {
@@ -1049,29 +1059,28 @@ ThreeGppPropagationLossModel::GetO2iVehicularLoss(Ptr<MobilityModel> a,
             // Slow nodes are considered as pedestrians (no loss)
             if (velocityKmH < 30)
             {
-                m_o2iVehicularUtLossMap[idNode] = 0.0;
-            }
-            // Fast nodes are considered vehicles.
-            // Create one loss per terminal, and reuse throughout simulation.
-            else if (velocityKmH >= 30 && velocityKmH <= 120)
-            {
-                if (m_o2iVehicularUtLossMap.find(idNode) == m_o2iVehicularUtLossMap.end())
-                {
-                    m_o2iVehicularUtLossMap[idNode] = m_normalO2iVehicularLossVar->GetValue();
-                }
+                continue;
             }
             // Very fast nodes are not modeled
-            else
+            if (velocityKmH > 120)
             {
-                m_o2iVehicularUtLossMap[idNode] = 0.0;
                 NS_LOG_WARN(
                     "O2I loss for high-speed (>120 km/h) transit and satellites not implemented");
+                continue;
+            }
+            // Fast nodes are considered vehicles.
+            // Create one loss per terminal, and reuse throughout simulation,
+            // also after periods in which the terminal is slow or very fast.
+            auto [it, inserted] = m_o2iVehicularUtLossMap.try_emplace(idNode, 0.0);
+            if (inserted)
+            {
+                it->second = m_normalO2iVehicularLossVar->GetValue();
             }
 
             // Sum vehicle individual losses
             if (cond == ChannelCondition::O2iConditionValue::O2O)
             {
-                o2iVehicularLoss += m_o2iVehicularUtLossMap.at(idNode);
+                o2iVehicularLoss += it->second;
             }
         }
     }
@@ -1129,6 +1138,13 @@ double
 ThreeGppRmaPropagationLossModel::GetO2iDistance2dInMax() const
 {
     return 10;
+}
+
+bool
+ThreeGppRmaPropagationLossModel::HasO2iSub6GhzPenetrationLoss() const
+{
+    // See 3GPP TR 38.901, Sec. 7.4.3.1: Table 7.4.3-3 is for UMa and UMi only
+    return false;
 }
 
 bool

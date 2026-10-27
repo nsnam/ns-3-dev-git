@@ -367,6 +367,14 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
     virtual double GetO2iDistance2dInSub6GhzMax() const;
 
     /**
+     * @brief Whether the O2I links below 6 GHz use the building penetration loss
+     *        of TR 38.901 Table 7.4.3-3, instead of the low-loss and high-loss
+     *        models of Table 7.4.3-2 used at 6 GHz and above.
+     * @return True if the scenario uses Table 7.4.3-3 below 6 GHz.
+     */
+    virtual bool HasO2iSub6GhzPenetrationLoss() const;
+
+    /**
      * @brief Computes the 2D distance between two 3D vectors
      * @param a the first 3D vector
      * @param b the second 3D vector
@@ -399,6 +407,7 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
     {
         double m_o2iLoss;                                //!< the o2i loss in dB
         ChannelCondition::LosConditionValue m_condition; //!< the LOS/NLOS condition
+        bool m_lowLoss;                                  //!< whether the low-loss model was used
     };
 
     mutable std::unordered_map<uint32_t, O2iLossMapItem>
@@ -479,6 +488,7 @@ class ThreeGppRmaPropagationLossModel : public ThreeGppPropagationLossModel
      */
     double GetO2iDistance2dIn() const override;
     double GetO2iDistance2dInMax() const override;
+    bool HasO2iSub6GhzPenetrationLoss() const override;
 
     /**
      * @brief Indicates the condition of the o2i building penetration loss
