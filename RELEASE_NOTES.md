@@ -86,6 +86,7 @@ but other contemporaneous versions may also work.
 - (spectrum) The departure angle spreads of the satellite links of the NTN scenarios of `ThreeGppChannelModel` are zero, as in TR 38.811.
 - (spectrum) `ThreeGppChannelModel` with `LargeBandwidthArrayModeling` handles zero intra-cluster spreads.
 - (spectrum) `ThreeGppChannelModel` uses the C_phi of 1.211 of TR 38.901 Table 7.5-2 for links with 15 clusters.
+- (spectrum) `ThreeGppChannelModel::WrapAngles` keeps the azimuth of a ray whose zenith angle is reflected, as in TR 38.901 Sec. 7.5 Step 7.
 
 ## Release 3.49
 
