@@ -91,14 +91,6 @@ class SixLowPanGhcEngine
     static constexpr uint32_t MAX_ZERO_RUN = 17;
 
     /**
-     * @brief Maximum copy length of one 11nnnkkk backreference.
-     *
-     * n = nnn (max 7) + na (max 8 from one extended-args byte) + 2 = 17.
-     * Longer repeats become consecutive backreferences.
-     */
-    static constexpr uint32_t MAX_BACKREF_LEN = 17;
-
-    /**
      * @brief Decompress a GHC-compressed byte stream.
      *
      * @param [in] srcAddr   Source IPv6 address for dictionary initialization.
@@ -120,11 +112,7 @@ class SixLowPanGhcEngine
                                bool useStopCode = false);
 
     /**
-     * @brief Compress a byte stream using the GHC LZ77 algorithm.
-     *
-     * The compressor scans the dictionary and previously output data for
-     * the longest match, then emits backreference bytecodes. This is a
-     * full LZ77 compressor implementation.
+     * @brief Compress a byte stream into a minimum-size GHC bytecode.
      *
      * @param [in] srcAddr     Source IPv6 address for dictionary initialization.
      * @param [in] dstAddr     Destination IPv6 address for dictionary initialization.
@@ -177,27 +165,6 @@ class SixLowPanGhcEngine
     static uint32_t CountBackrefExtArgBytes(uint32_t matchLength, uint32_t matchOffset);
 
     /**
-     * @brief Find the longest match in the buffer for LZ77 compression.
-     *
-     * Searches backward from the current position for the longest
-     * substring match, respecting GHC backreference encoding limits.
-     *
-     * @param [in] buffer    Full buffer (dictionary + output so far).
-     * @param [in] bufLen    Current buffer length.
-     * @param [in] input     Input data at current position.
-     * @param [in] inputRemaining Remaining input bytes.
-     * @param [out] matchOffset  Offset of best match (bytes back from bufLen).
-     * @param [out] matchLength  Length of best match.
-     * @return true if a useful match was found (length >= 2).
-     */
-    static bool FindLongestMatch(const uint8_t* buffer,
-                                 uint32_t bufLen,
-                                 const uint8_t* input,
-                                 uint32_t inputRemaining,
-                                 uint32_t& matchOffset,
-                                 uint32_t& matchLength);
-
-    /**
      * @brief Emit a backreference bytecode (with optional extended args).
      *
      * @param [out] output      Output bytecode buffer.
@@ -212,15 +179,6 @@ class SixLowPanGhcEngine
                             uint32_t outputMaxLen,
                             uint32_t matchLength,
                             uint32_t matchOffset);
-
-    /**
-     * @brief Count consecutive zero bytes in input.
-     *
-     * @param [in] input Pointer to current input position.
-     * @param [in] remaining Remaining bytes in input.
-     * @return Number of consecutive zero bytes (0 to remaining).
-     */
-    static uint32_t CountZeros(const uint8_t* input, uint32_t remaining);
 };
 
 // ============================================================================

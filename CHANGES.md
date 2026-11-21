@@ -48,6 +48,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) The `MonitorSnifferRx` and `MonitorSnifferTx` trace sources of the `WifiPhy` class have been deprecated in favor of a new `MonitorSniffer` trace source of the `WifiPhy` class. If the trace contains information about the signal and noise, it is equivalent to `MonitorSnifferRx`; otherwise it is equivalent to `MonitorSnifferTx`.
 * (wifi) `WifiPhy::NotifyMonitorSniffRx` and `WifiPhy::NotifyMonitorSniffTx` take a `WifiPhy::SniffInfo` instead of separate channel frequency, TXVECTOR, signal and noise, and STA-ID arguments.
 * (spectrum) Custom `MatrixBasedChannelModel` implementations used with `ThreeGppSpectrumPropagationLossModel` must now set the new member `MatrixBasedChannelModel::ChannelParams::m_frequency` to the carrier frequency, in Hz, of the channels they generate. `ThreeGppSpectrumPropagationLossModel` uses it to compute the Doppler shift and the phases of the cluster delays. If it is not set, the simulation aborts when asserts are enabled; otherwise, the channel silently has no Doppler shift and wrong cluster phases.
+* (sixlowpan) `SixLowPanGhcEngine::MAX_BACKREF_LEN` was removed: the GHC compressor no longer limits the length of a backreference.
 
 ### Changes to build system
 
@@ -98,6 +99,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (internet) On nodes with more than one RIP or RIPng interface, route requests and updates are now sent on the interfaces in interface index order instead of socket heap address order, and the socket used to answer a request on an interface with several addresses no longer depends on heap layout.
 * (internet) RIP and RIPng now abort, in all build profiles, if they cannot bind a socket to an address of an interface. Previously this was only checked by an assert at initialization, and not checked when an interface came up.
 * (olsr) On nodes with more than one OLSR interface, each OLSR packet is now sent on the interfaces in IPv4 interface index order instead of socket heap address order, so results no longer depend on heap layout.
+* (sixlowpan) The GHC compressor now emits a minimum-size bytecode, so packets sent with the `GHC` compression type can be smaller than in ns-3.49.
 
 ## Changes from ns-3.48 to ns-3.49
 

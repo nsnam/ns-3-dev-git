@@ -19,6 +19,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <limits>
+#include <tuple>
 #include <vector>
 
 namespace ns3
@@ -256,100 +258,15 @@ SixLowPanGhcEngine::Decompress(const Ipv6Address& srcAddr,
 }
 
 uint32_t
-SixLowPanGhcEngine::CountZeros(const uint8_t* input, uint32_t remaining)
-{
-    uint32_t count = 0;
-    while (count < remaining && input[count] == 0)
-    {
-        count++;
-    }
-    return count;
-}
-
-uint32_t
 SixLowPanGhcEngine::CountBackrefExtArgBytes(uint32_t matchLength, uint32_t matchOffset)
 {
-    // Backref encoding 11nnnkkk: n = na + nnn + 2, s = kkk + sa + n, with
-    // nnn and kkk in [0,7]. Work out the extended-args accumulators needed,
-    // rounded up to their unit of 8 (see EmitBackref).
-    uint32_t nBase = matchLength - 2;
-    uint32_t kBase = matchOffset - matchLength;
+    NS_ASSERT(matchLength >= 2 && matchOffset >= matchLength);
 
-    uint32_t na = (nBase > 7) ? ((nBase - 7 + 7) / 8) * 8 : 0;
-    uint32_t sa = (kBase > 7) ? ((kBase - 7 + 7) / 8) * 8 : 0;
-
-    // Each 101nssss byte carries up to ssss(15)*8 = 120 of sa and 8 of na.
-    uint32_t bytes = 0;
-    while (sa > 0 || na > 0)
-    {
-        bytes++;
-        sa -= std::min<uint32_t>(sa, 15 * 8);
-        na -= std::min<uint32_t>(na, 8);
-    }
-    return bytes;
-}
-
-bool
-SixLowPanGhcEngine::FindLongestMatch(const uint8_t* buffer,
-                                     uint32_t bufLen,
-                                     const uint8_t* input,
-                                     uint32_t inputRemaining,
-                                     uint32_t& matchOffset,
-                                     uint32_t& matchLength)
-{
-    matchOffset = 0;
-    matchLength = 0;
-
-    // Simple exhaustive (brute-force) LZ77 search: for every backward distance
-    // we compare against the input and keep the longest match. GHC operates on
-    // header-scale data, so the O(window * matchLen) cost is negligible and
-    // no hash chains or suffix structures are needed.
-
-    uint32_t maxMatchLen = std::min<uint32_t>(inputRemaining, MAX_BACKREF_LEN);
-
-    // Search the whole buffer: extended-args bytes let a backref address any
-    // offset (each one adds up to 120), so the dictionary at the start of the
-    // buffer stays reachable even for long payloads. The cost check below
-    // rejects matches whose extended-args overhead would exceed the bytes
-    // they save.
-    for (uint32_t back = 2; back <= bufLen; back++)
-    {
-        uint32_t searchPos = bufLen - back;
-        uint32_t len = 0;
-
-        while (len < maxMatchLen && buffer[searchPos + len] == input[len])
-        {
-            len++;
-        }
-
-        // The encoding requires offset >= length; clamp overlapping matches
-        // to what can actually be emitted.
-        len = std::min(len, back);
-
-        if (len < 2 || len <= matchLength)
-        {
-            continue;
-        }
-
-        // Emit a backref only when it is strictly shorter than the literal
-        // bytes it replaces: 1 opcode byte + extended-args bytes vs len
-        // bytes. A backref of equal size saves nothing and splits the
-        // surrounding literal run, which costs an extra literal opcode.
-        if (1 + CountBackrefExtArgBytes(len, back) >= len)
-        {
-            continue;
-        }
-
-        matchLength = len;
-        matchOffset = back;
-
-        if (matchLength == maxMatchLen)
-        {
-            break; // Can't do better
-        }
-    }
-
-    return (matchLength >= 2);
+    // Backref encoding 11nnnkkk: n = na + nnn + 2, s = kkk + sa + n, with nnn
+    // and kkk in [0,7]. Each 101nssss byte adds up to 8 to na and 15 * 8 to sa.
+    const uint32_t naUnits = (matchLength - 2) / 8;
+    const uint32_t saUnits = (matchOffset - matchLength) / 8;
+    return std::max(naUnits, (saUnits + 14) / 15);
 }
 
 bool
@@ -361,7 +278,7 @@ SixLowPanGhcEngine::EmitBackref(uint8_t* output,
 {
     NS_ASSERT(matchLength >= 2);
     // GHC bytecode 11nnnkkk requires offset >= length;
-    // caller (Compress) clamps overlapping matches before calling us.
+    // Compress only selects such matches.
 
     // Backref encoding: 11nnnkkk
     //   n = na + nnn + 2  =>  nnn = n - na - 2
@@ -460,160 +377,116 @@ SixLowPanGhcEngine::Compress(const Ipv6Address& srcAddr,
         return 0;
     }
 
-    // Working buffer: dictionary followed by the input bytes consumed so far
-    // (bufPos advances in lockstep with inPos, so this size is exact).
     std::vector<uint8_t> buffer(DICTIONARY_SIZE + inputLen);
     InitDictionary(buffer.data(), srcAddr, dstAddr);
+    std::memcpy(buffer.data() + DICTIONARY_SIZE, input, inputLen);
 
-    uint32_t bufPos = DICTIONARY_SIZE; // Next write position in buffer
-    uint32_t inPos = 0;                // Current position in input
-    uint32_t outPos = 0;               // Current position in output
-
-    // Accumulate literal bytes to emit as a group
-    std::vector<uint8_t> literalBuf;
-
-    // Lambda to flush accumulated literals
-    auto flushLiterals = [&]() -> bool {
-        while (!literalBuf.empty())
-        {
-            uint32_t chunk = std::min<uint32_t>(literalBuf.size(), MAX_LITERAL_RUN);
-
-            // Need 1 byte (count) + chunk bytes (data)
-            if (outPos + 1 + chunk > outputMaxLen)
-            {
-                return false;
-            }
-
-            output[outPos++] = static_cast<uint8_t>(chunk); // 0kkkkkkk where k < 96
-            std::memcpy(output + outPos, literalBuf.data(), chunk);
-            outPos += chunk;
-
-            literalBuf.erase(literalBuf.begin(), literalBuf.begin() + chunk);
-        }
-        return true;
+    // Best instruction at an input position, and bytecode size from there to the end.
+    struct Step
+    {
+        uint32_t size{0};
+        uint32_t uselessCopies{0}; // Copies that save nothing over literals
+        GhcBytecodeType type{GhcBytecodeType::LITERAL};
+        uint32_t length{0};
+        uint32_t offset{0};
     };
 
-    while (inPos < inputLen)
+    // The dictionary and the data before a position do not depend on how they
+    // were encoded, so the minimum size is a shortest path over the input
+    // positions, computed from the last one to the first.
+    std::vector<Step> steps(inputLen + 1);
+    std::vector<uint32_t> matches(DICTIONARY_SIZE + inputLen, 0); // Match length, per offset
+    uint32_t zeros = 0;
+    for (uint32_t pos = inputLen; pos-- > 0;)
     {
-        // Evaluate both ZERO_INSERT and BACKREF at this position and pick the
-        // one that consumes more input bytes. A backref that covers the zero
-        // run PLUS following non-zero bytes (e.g., matching the "00 00 00 00
-        // 01" pattern in the static dictionary) is strictly better than a
-        // zero-insert that stops at the zero prefix, because it consumes the
-        // trailing bytes in the same opcode budget instead of forcing them
-        // into a separate literal run. This is the case flagged by Tommaso
-        // Pecorella on MR !2802 for Fig.13 (suboptimal "82 03 01" vs optimal
-        // "de 02").
-        uint32_t zeros = CountZeros(input + inPos, inputLen - inPos);
-
-        uint32_t matchOffset = 0;
-        uint32_t matchLength = 0;
-        bool haveMatch = FindLongestMatch(buffer.data(),
-                                          bufPos,
-                                          input + inPos,
-                                          inputLen - inPos,
-                                          matchOffset,
-                                          matchLength);
-
-        // Prefer BACKREF only when it encodes in fewer bytes than ZERO_INSERT
-        // for the zero prefix plus a literal run for the remaining matched
-        // bytes. The match is at most MAX_BACKREF_LEN bytes and longer than
-        // the zero run, so one ZERO_INSERT covers the zeros and the remainder
-        // (1..15 bytes) fits one literal opcode. The two differ only when the
-        // backref needs two or more extended-args bytes, i.e. when its source
-        // is more than 127 bytes back. Ties go to ZERO_INSERT.
-        bool preferBackref = false;
-        if (haveMatch)
-        {
-            if (zeros < 2)
+        Step& best = steps[pos];
+        best.size = std::numeric_limits<uint32_t>::max();
+        auto consider = [&](GhcBytecodeType type, uint32_t cost, uint32_t length, uint32_t offset) {
+            const Step& next = steps[pos + length];
+            const uint32_t size = cost + next.size;
+            const uint32_t uselessCopies = next.uselessCopies + (cost == length ? 1 : 0);
+            // The order of equal sizes gives the bytecodes of RFC 7400 Appendix A.
+            const bool preferred = type != GhcBytecodeType::LITERAL &&
+                                   (best.type == GhcBytecodeType::LITERAL || length >= best.length);
+            if (std::tie(size, uselessCopies) < std::tie(best.size, best.uselessCopies) ||
+                (size == best.size && uselessCopies == best.uselessCopies && preferred))
             {
-                preferBackref = true;
+                best = {size, uselessCopies, type, length, offset};
             }
-            else if (matchLength > zeros)
+        };
+
+        const uint32_t maxLiteral = std::min(inputLen - pos, MAX_LITERAL_RUN);
+        for (uint32_t length = 1; length <= maxLiteral; length++)
+        {
+            consider(GhcBytecodeType::LITERAL, 1 + length, length, 0);
+        }
+
+        // A farther source never needs fewer extended-args bytes, so each
+        // length is copied from the nearest source that provides it.
+        const uint32_t bufPos = DICTIONARY_SIZE + pos;
+        uint32_t longest = 1;
+        for (uint32_t offset = 1; offset <= bufPos; offset++)
+        {
+            matches[offset] = (buffer[bufPos] == buffer[bufPos - offset]) ? matches[offset] + 1 : 0;
+            // The encoding requires offset >= length.
+            const uint32_t maxCopy = std::min(matches[offset], offset);
+            while (longest < maxCopy)
             {
-                const uint32_t backrefCost = 1 + CountBackrefExtArgBytes(matchLength, matchOffset);
-                const uint32_t zeroThenLiteralCost = 2 + (matchLength - zeros);
-                preferBackref = backrefCost < zeroThenLiteralCost;
+                longest++;
+                consider(GhcBytecodeType::BACKREF,
+                         1 + CountBackrefExtArgBytes(longest, offset),
+                         longest,
+                         offset);
             }
         }
 
-        if (preferBackref)
+        zeros = (input[pos] == 0) ? zeros + 1 : 0;
+        for (uint32_t length = 2; length <= std::min(zeros, MAX_ZERO_RUN); length++)
         {
-            if (!flushLiterals())
-            {
-                return 0;
-            }
-
-            uint32_t savedOutPos = outPos;
-            if (EmitBackref(output, outPos, outputMaxLen, matchLength, matchOffset))
-            {
-                // Advance buffer with matched data
-                std::memcpy(buffer.data() + bufPos, input + inPos, matchLength);
-                bufPos += matchLength;
-                inPos += matchLength;
-                continue;
-            }
-            // Backref encoding failed (e.g., offset too large even with
-            // extended args); rewind and fall back to zero-insert or literal.
-            outPos = savedOutPos;
+            consider(GhcBytecodeType::ZERO_INSERT, 1, length, 0);
         }
-
-        if (zeros >= 2)
-        {
-            if (!flushLiterals())
-            {
-                return 0;
-            }
-
-            // Emit zero insertion instructions
-            while (zeros >= 2)
-            {
-                uint32_t emit = std::min<uint32_t>(zeros, MAX_ZERO_RUN);
-                if (outPos + 1 > outputMaxLen)
-                {
-                    return 0;
-                }
-
-                // 1000nnnn where n = emit - 2
-                output[outPos++] = 0x80 | ((emit - 2) & 0x0F);
-
-                // Also advance the buffer (for future backreferences)
-                std::memset(buffer.data() + bufPos, 0, emit);
-                bufPos += emit;
-                inPos += emit;
-                zeros -= emit;
-            }
-            continue;
-        }
-
-        // Strategy 3: Accumulate as literal
-        literalBuf.push_back(input[inPos]);
-        buffer[bufPos++] = input[inPos];
-        inPos++;
     }
 
-    // Flush remaining literals
-    if (!flushLiterals())
+    // Only return compressed data if it's actually smaller
+    if (steps[0].size >= inputLen)
+    {
+        NS_LOG_DEBUG("GHC: No compression benefit (" << steps[0].size << " >= " << inputLen << ")");
+        return 0;
+    }
+    if (steps[0].size + (emitStopCode ? 1 : 0) > outputMaxLen)
     {
         return 0;
+    }
+
+    uint32_t outPos = 0;
+    for (uint32_t pos = 0; pos < inputLen; pos += steps[pos].length)
+    {
+        const Step& step = steps[pos];
+        switch (step.type)
+        {
+        case GhcBytecodeType::LITERAL:
+            output[outPos++] = static_cast<uint8_t>(step.length);
+            std::memcpy(output + outPos, input + pos, step.length);
+            outPos += step.length;
+            break;
+        case GhcBytecodeType::ZERO_INSERT:
+            output[outPos++] = static_cast<uint8_t>(0x80 | (step.length - 2));
+            break;
+        case GhcBytecodeType::BACKREF:
+            if (!EmitBackref(output, outPos, outputMaxLen, step.length, step.offset))
+            {
+                return 0;
+            }
+            break;
+        default:
+            NS_ABORT_MSG("Unexpected GHC instruction");
+        }
     }
 
     // Emit stop code if requested (for extension headers)
     if (emitStopCode)
     {
-        if (outPos + 1 > outputMaxLen)
-        {
-            return 0;
-        }
         output[outPos++] = 0x90; // Stop code
-    }
-
-    // Only return compressed data if it's actually smaller
-    uint32_t overhead = emitStopCode ? 1 : 0;
-    if (outPos >= inputLen + overhead)
-    {
-        NS_LOG_DEBUG("GHC: No compression benefit (" << outPos << " >= " << inputLen << ")");
-        return 0; // No compression benefit
     }
 
     NS_LOG_DEBUG("GHC: Compressed " << inputLen << " bytes to " << outPos << " bytes (ratio "

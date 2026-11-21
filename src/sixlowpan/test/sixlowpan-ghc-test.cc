@@ -14,6 +14,8 @@
 #include "ns3/internet-stack-helper.h"
 #include "ns3/log.h"
 #include "ns3/node.h"
+#include "ns3/random-variable-stream.h"
+#include "ns3/rng-seed-manager.h"
 #include "ns3/simple-channel.h"
 #include "ns3/simple-net-device.h"
 #include "ns3/simulator.h"
@@ -25,10 +27,12 @@
 #include "ns3/test.h"
 #include "ns3/udp-socket-factory.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace ns3;
@@ -79,8 +83,9 @@ SixlowpanGhcEngineTest::DoRun()
                                                         compBufLen,
                                                         false);
 
+        // The last 11 input bytes are one copy of destination address bytes 1-11.
         NS_TEST_ASSERT_MSG_GT(compLen, 0u, "Subtest 1: compressor produced no output");
-        NS_TEST_ASSERT_MSG_EQ(compLen, 12u, "Subtest 1: exact compressed size");
+        NS_TEST_ASSERT_MSG_EQ(compLen, 11u, "Subtest 1: exact compressed size");
         {
             NS_TEST_ASSERT_MSG_LT(compLen, inputLen, "Compressed size should be less than input");
 
@@ -286,11 +291,12 @@ SixlowpanGhcEngineTest::DoRun()
 
     // Subtest 6: ZERO_INSERT versus BACKREF is decided by encoded cost.
     // A zero-free, compressible prefix (the bytes 1..16 repeated over 250
-    // bytes) is followed by "00 00 00 00 01", which matches the static
-    // dictionary. That source lies more than 247 bytes back, so the backref
-    // needs three extended-args bytes (4 bytes in all), while ZERO_INSERT for
-    // the four zeros plus a literal for the last byte costs 3. The encoder
-    // must choose the cheaper form: 48 bytes in all instead of 49.
+    // bytes, coded as a 16-byte literal and 26 one-byte copies of 9 bytes
+    // from 16 bytes back) is followed by "00 00 00 00 01", which matches the
+    // static dictionary. That source lies more than 247 bytes back, so the
+    // backref needs three extended-args bytes (4 bytes in all), while
+    // ZERO_INSERT for the four zeros plus a literal for the last byte costs 3.
+    // The encoder must choose the cheaper form: 46 bytes in all instead of 47.
     {
         constexpr uint32_t prefixLen = 250;
         constexpr uint32_t inputLen = prefixLen + 5;
@@ -311,7 +317,7 @@ SixlowpanGhcEngineTest::DoRun()
                                                         false);
 
         NS_TEST_ASSERT_MSG_EQ(compLen,
-                              48u,
+                              46u,
                               "Subtest 6: ZERO_INSERT plus literal must be chosen over a "
                               "4-byte backref");
         NS_TEST_ASSERT_MSG_EQ(static_cast<int>(compressed[compLen - 3]),
@@ -975,6 +981,446 @@ SixlowpanGhcAppendixATest::DoRun()
 }
 
 // ============================================================================
+//  Test 5: Minimum-size bytecode
+// ============================================================================
+
+/**
+ * @ingroup sixlowpan-tests
+ * @brief The 16-byte static dictionary of RFC 7400 Section 2.
+ */
+// clang-format off
+static constexpr std::array<uint8_t, 16> g_ghcStaticDictionary = {
+    0x16, 0xfe, 0xfd, 0x17, 0xfe, 0xfd, 0x00, 0x01,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00};
+// clang-format on
+
+/**
+ * @ingroup sixlowpan-tests
+ * @brief GHC compressor output has the minimum size.
+ *
+ * Inputs on which a longest-match encoder limited to 17-byte copies is not
+ * minimal, and backreferences with several extended-args bytes in a row.
+ */
+class SixlowpanGhcMinimumSizeTest : public TestCase
+{
+  public:
+    SixlowpanGhcMinimumSizeTest();
+    void DoRun() override;
+
+  private:
+    /**
+     * @brief Compress into an output buffer of a given size.
+     *
+     * Also checks that nothing is written past that size.
+     *
+     * @param [in] src          Source address.
+     * @param [in] dst          Destination address.
+     * @param [in] input        Uncompressed data.
+     * @param [in] outputMaxLen Output buffer size.
+     * @param [in] emitStopCode Whether to append the stop code.
+     * @return The compressed bytes, empty if Compress returned 0.
+     */
+    std::vector<uint8_t> Compress(const Ipv6Address& src,
+                                  const Ipv6Address& dst,
+                                  const std::vector<uint8_t>& input,
+                                  uint32_t outputMaxLen,
+                                  bool emitStopCode = false);
+
+    /**
+     * @brief Check that a bytecode decompresses to the expected data.
+     * @param [in] src      Source address.
+     * @param [in] dst      Destination address.
+     * @param [in] code     Bytecode.
+     * @param [in] expected Expected decompressed data.
+     * @param [in] tag      Label for the failure messages.
+     */
+    void CheckDecompress(const Ipv6Address& src,
+                         const Ipv6Address& dst,
+                         const std::vector<uint8_t>& code,
+                         const std::vector<uint8_t>& expected,
+                         const std::string& tag);
+};
+
+SixlowpanGhcMinimumSizeTest::SixlowpanGhcMinimumSizeTest()
+    : TestCase("GHC minimum-size bytecode and chained extended arguments")
+{
+}
+
+std::vector<uint8_t>
+SixlowpanGhcMinimumSizeTest::Compress(const Ipv6Address& src,
+                                      const Ipv6Address& dst,
+                                      const std::vector<uint8_t>& input,
+                                      uint32_t outputMaxLen,
+                                      bool emitStopCode)
+{
+    constexpr uint32_t guard = 16;
+    std::vector<uint8_t> output(outputMaxLen + guard, 0xee);
+    const uint32_t len = SixLowPanGhcEngine::Compress(src,
+                                                      dst,
+                                                      input.data(),
+                                                      static_cast<uint32_t>(input.size()),
+                                                      output.data(),
+                                                      outputMaxLen,
+                                                      emitStopCode);
+    NS_TEST_EXPECT_MSG_EQ(
+        static_cast<uint32_t>(std::count(output.begin() + outputMaxLen, output.end(), 0xee)),
+        guard,
+        "Compress wrote past outputMaxLen");
+    output.resize(len);
+    return output;
+}
+
+void
+SixlowpanGhcMinimumSizeTest::CheckDecompress(const Ipv6Address& src,
+                                             const Ipv6Address& dst,
+                                             const std::vector<uint8_t>& code,
+                                             const std::vector<uint8_t>& expected,
+                                             const std::string& tag)
+{
+    std::vector<uint8_t> output(expected.size() + 16);
+    const uint32_t len = SixLowPanGhcEngine::Decompress(src,
+                                                        dst,
+                                                        code.data(),
+                                                        static_cast<uint32_t>(code.size()),
+                                                        output.data(),
+                                                        static_cast<uint32_t>(output.size()),
+                                                        false);
+    output.resize(len);
+    NS_TEST_EXPECT_MSG_EQ((output == expected), true, tag + ": decompressed data must match");
+}
+
+void
+SixlowpanGhcMinimumSizeTest::DoRun()
+{
+    const Ipv6Address src("fe80::21c:daff:fe00:2024");
+    const Ipv6Address dst("ff02::1a");
+    std::vector<uint8_t> dictionary(SixLowPanGhcEngine::DICTIONARY_SIZE);
+    src.GetBytes(dictionary.data());
+    dst.GetBytes(dictionary.data() + 16);
+    std::copy(g_ghcStaticDictionary.begin(), g_ghcStaticDictionary.end(), dictionary.begin() + 32);
+
+    // The source address and the first two bytes of the destination address
+    // are one 18-byte copy of the dictionary: b3 b0 c6, n = 16 + 0 + 2 and
+    // s = 6 + 24 + 18. With copies of at most 17 bytes it takes 4 bytes.
+    const std::vector<uint8_t> echo(dictionary.begin(), dictionary.begin() + 18);
+    const std::vector<uint8_t> echoCode{0xb3, 0xb0, 0xc6};
+    NS_TEST_EXPECT_MSG_EQ((Compress(src, dst, echo, 64) == echoCode),
+                          true,
+                          "address echo: expected b3 b0 c6");
+    NS_TEST_EXPECT_MSG_EQ((Compress(src, dst, echo, 3) == echoCode),
+                          true,
+                          "address echo: must fit in 3 bytes");
+    NS_TEST_EXPECT_MSG_EQ(Compress(src, dst, echo, 2).empty(),
+                          true,
+                          "address echo: does not fit in 2 bytes");
+    CheckDecompress(src, dst, echoCode, echo, "address echo");
+
+    // A 20-byte record sent twice: a literal, then one copy of 20 bytes from
+    // 20 bytes back, b0 b0 d0 (n = 16 + 2 + 2, s = 0 + 0 + 20). 24 bytes in
+    // all; with copies of at most 17 bytes it takes 25.
+    const std::vector<uint8_t> record{0xa3, 0x01, 0x64, 0x74, 0x65, 0x6d, 0x70, 0x02, 0x65, 0x31,
+                                      0x38, 0x2e, 0x35, 0x03, 0x63, 0x6b, 0x65, 0x6c, 0x76, 0x69};
+    std::vector<uint8_t> twice(record);
+    twice.insert(twice.end(), record.begin(), record.end());
+    std::vector<uint8_t> twiceCode{0x14};
+    twiceCode.insert(twiceCode.end(), record.begin(), record.end());
+    twiceCode.insert(twiceCode.end(), {0xb0, 0xb0, 0xd0});
+    NS_TEST_EXPECT_MSG_EQ((Compress(src, dst, twice, 64) == twiceCode),
+                          true,
+                          "record sent twice: expected literal then b0 b0 d0");
+    CheckDecompress(src, dst, twiceCode, twice, "record sent twice");
+
+    // Five number adjusts in a row copy the whole dictionary:
+    // n = 40 + 6 + 2, s = 0 + 0 + 48.
+    CheckDecompress(src,
+                    dst,
+                    {0xb0, 0xb0, 0xb0, 0xb0, 0xb0, 0xf0},
+                    dictionary,
+                    "five extended-args bytes");
+
+    // No 2-byte sequence of these bytes repeats or occurs in the dictionary.
+    std::vector<uint8_t> data(190);
+    for (uint32_t t = 0; t < data.size(); t++)
+    {
+        data[t] = static_cast<uint8_t>(7 * t + 3);
+    }
+    // Literal opcodes of up to 95 bytes.
+    auto literals = [](const std::vector<uint8_t>& bytes) {
+        std::vector<uint8_t> code;
+        for (uint32_t from = 0; from < bytes.size(); from += SixLowPanGhcEngine::MAX_LITERAL_RUN)
+        {
+            const auto chunk = std::min<uint32_t>(SixLowPanGhcEngine::MAX_LITERAL_RUN,
+                                                  static_cast<uint32_t>(bytes.size()) - from);
+            code.push_back(static_cast<uint8_t>(chunk));
+            code.insert(code.end(), bytes.begin() + from, bytes.begin() + from + chunk);
+        }
+        return code;
+    };
+
+    // The 190 bytes, then their first 26 bytes again: two full literals and
+    // one copy of 26 bytes from 190 bytes back. The number adjust (24) and the
+    // start adjust (160) are spread over bf b5 b0, then c4:
+    // n = 24 + 0 + 2, s = 4 + 160 + 26. With copies of at most 17 bytes the
+    // repeat takes 6 bytes instead of 4.
+    std::vector<uint8_t> repeated(data);
+    repeated.insert(repeated.end(), data.begin(), data.begin() + 26);
+    std::vector<uint8_t> farCode = literals(data);
+    farCode.insert(farCode.end(), {0xbf, 0xb5, 0xb0, 0xc4});
+    CheckDecompress(src, dst, farCode, repeated, "far copy with three extended-args bytes");
+    NS_TEST_EXPECT_MSG_EQ((Compress(src, dst, repeated, 512) == farCode),
+                          true,
+                          "far copy: expected two literals then bf b5 b0 c4");
+
+    // A 3-byte repeat from 131 bytes back has a gap of 128, which needs two
+    // extended-args bytes: the backreference is no smaller than the literal, so
+    // the size is that of two literals (134 + 2 bytes) and one zero run.
+    std::vector<uint8_t> nearMiss(data.begin(), data.begin() + 131);
+    nearMiss.insert(nearMiss.end(), data.begin(), data.begin() + 3);
+    nearMiss.insert(nearMiss.end(), 17, 0);
+    const std::vector<uint8_t> nearMissCode = Compress(src, dst, nearMiss, 512);
+    NS_TEST_EXPECT_MSG_EQ(nearMissCode.size(), 137u, "3-byte repeat with a 128-byte gap");
+    CheckDecompress(src, dst, nearMissCode, nearMiss, "3-byte repeat with a 128-byte gap");
+
+    // As two literals 131 of these bytes take 133 bytes, plus the stop code:
+    // no benefit, so the result is 0.
+    const std::vector<uint8_t> plain(data.begin(), data.begin() + 131);
+    NS_TEST_EXPECT_MSG_EQ(Compress(src, dst, plain, 512, true).empty(),
+                          true,
+                          "incompressible input with stop code: expected 0");
+
+    // Zero runs around two 0x89 bytes: 10 bytes at minimum, 11 greedily.
+    const Ipv6Address src2("656b:ab3:b85c:d922:e6c1:1261:fa9e:c333");
+    const Ipv6Address dst2("fe80::2100:d79a:d8e5:e064");
+    std::vector<uint8_t> zeroRuns(35, 0);
+    zeroRuns.push_back(0x89);
+    zeroRuns.insert(zeroRuns.end(), 27, 0);
+    zeroRuns.push_back(0x89);
+    zeroRuns.insert(zeroRuns.end(), 40, 0);
+    const std::vector<uint8_t> zeroRunsCode = Compress(src2, dst2, zeroRuns, 512);
+    NS_TEST_EXPECT_MSG_EQ(zeroRunsCode.size(), 10u, "zero runs: expected 10 bytes");
+    CheckDecompress(src2, dst2, zeroRunsCode, zeroRuns, "zero runs");
+
+    // The addresses hold no zero byte, so the copies come from the static
+    // dictionary: 3 bytes at minimum, 4 greedily.
+    const Ipv6Address src3("7c33:1495:a0e6:796f:7af6:d889:1136:3280");
+    const Ipv6Address dst3("8eb:a1ac:1ac5:b230:63e6:a41f:b8e1:8b3d");
+    std::vector<uint8_t> staticZeros(6, 0);
+    staticZeros.insert(staticZeros.end(), {0x01, 0x00, 0x01, 0x00, 0x00});
+    const std::vector<uint8_t> staticZerosCode = Compress(src3, dst3, staticZeros, 512);
+    NS_TEST_EXPECT_MSG_EQ(staticZerosCode.size(), 3u, "static dictionary zeros: expected 3 bytes");
+    CheckDecompress(src3, dst3, staticZerosCode, staticZeros, "static dictionary zeros");
+}
+
+// ============================================================================
+//  Test 6: Compressed size against an exhaustive search
+// ============================================================================
+
+/**
+ * @ingroup sixlowpan-tests
+ * @brief GHC compressed size equals an exhaustive search on short inputs.
+ *
+ * The reference is a shortest path over the decompressor states (input
+ * position, start adjust, number adjust) with every transition of RFC 7400
+ * Section 2, so it shares no code with the compressor.
+ */
+class SixlowpanGhcExhaustiveTest : public TestCase
+{
+  public:
+    SixlowpanGhcExhaustiveTest();
+    void DoRun() override;
+
+  private:
+    /**
+     * @brief Minimum bytecode size of an input, by exhaustive search.
+     * @param [in] buffer   Dictionary followed by the input.
+     * @param [in] inputLen Input length.
+     * @return Minimum size in bytes, without Stop Code.
+     */
+    static uint32_t MinimumSize(const std::vector<uint8_t>& buffer, uint32_t inputLen);
+};
+
+SixlowpanGhcExhaustiveTest::SixlowpanGhcExhaustiveTest()
+    : TestCase("GHC compressed size equals an exhaustive search on short inputs")
+{
+}
+
+uint32_t
+SixlowpanGhcExhaustiveTest::MinimumSize(const std::vector<uint8_t>& buffer, uint32_t inputLen)
+{
+    const uint32_t dict = SixLowPanGhcEngine::DICTIONARY_SIZE;
+    // Accumulators in units of 8; larger values cannot address the buffer.
+    const uint32_t saMax = (dict + inputLen) / 8;
+    const uint32_t naMax = inputLen / 8;
+    const uint32_t unreached = std::numeric_limits<uint32_t>::max();
+    std::vector<uint32_t> size((inputLen + 1) * (saMax + 1) * (naMax + 1), unreached);
+    auto at = [&](uint32_t pos, uint32_t sa, uint32_t na) -> uint32_t& {
+        return size[(pos * (saMax + 1) + sa) * (naMax + 1) + na];
+    };
+    auto relax = [](uint32_t& slot, uint32_t value) { slot = std::min(slot, value); };
+
+    at(0, 0, 0) = 0;
+    uint32_t minimum = unreached;
+    for (uint32_t pos = 0; pos <= inputLen; pos++)
+    {
+        for (uint32_t sa = 0; sa <= saMax; sa++)
+        {
+            for (uint32_t na = 0; na <= naMax; na++)
+            {
+                const uint32_t current = at(pos, sa, na);
+                if (current == unreached)
+                {
+                    continue;
+                }
+                if (pos == inputLen)
+                {
+                    minimum = std::min(minimum, current);
+                    continue;
+                }
+                // 101nssss
+                for (uint32_t nBit = 0; nBit <= 1; nBit++)
+                {
+                    for (uint32_t ssss = 0; ssss <= 15; ssss++)
+                    {
+                        if ((nBit != 0 || ssss != 0) && sa + ssss <= saMax && na + nBit <= naMax)
+                        {
+                            relax(at(pos, sa + ssss, na + nBit), current + 1);
+                        }
+                    }
+                }
+                // 0kkkkkkk
+                for (uint32_t k = 1;
+                     k <= SixLowPanGhcEngine::MAX_LITERAL_RUN && pos + k <= inputLen;
+                     k++)
+                {
+                    relax(at(pos + k, sa, na), current + 1 + k);
+                }
+                // 1000nnnn
+                for (uint32_t z = 0; z < SixLowPanGhcEngine::MAX_ZERO_RUN && pos + z < inputLen &&
+                                     buffer[dict + pos + z] == 0;
+                     z++)
+                {
+                    if (z >= 1)
+                    {
+                        relax(at(pos + z + 1, sa, na), current + 1);
+                    }
+                }
+                // 11nnnkkk: copy n = na + nnn + 2 bytes from s = kkk + sa + n bytes back
+                for (uint32_t nnn = 0; nnn <= 7; nnn++)
+                {
+                    const uint32_t n = 8 * na + nnn + 2;
+                    for (uint32_t kkk = 0; kkk <= 7 && pos + n <= inputLen; kkk++)
+                    {
+                        const uint32_t s = kkk + 8 * sa + n;
+                        if (s <= dict + pos &&
+                            std::memcmp(&buffer[dict + pos], &buffer[dict + pos - s], n) == 0)
+                        {
+                            relax(at(pos + n, 0, 0), current + 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return minimum;
+}
+
+void
+SixlowpanGhcExhaustiveTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+    Ptr<UniformRandomVariable> rng = CreateObject<UniformRandomVariable>();
+    rng->SetStream(1411);
+
+    const std::array<std::pair<std::string, std::string>, 3> addresses{
+        {{"fe80::21c:daff:fe00:2024", "ff02::1a"},
+         {"2001:db8::ff:fe00:3344", "2001:db8::ff:fe00:1122"},
+         {"::", "::"}}};
+    const auto alphabet = std::to_array<uint8_t>({0x00, 0x01, 0x02, 0xfe, 0xff});
+    constexpr uint32_t maxLen = 24;
+
+    for (uint32_t round = 0; round < 1000; round++)
+    {
+        const Ipv6Address src(addresses[round % addresses.size()].first.c_str());
+        const Ipv6Address dst(addresses[round % addresses.size()].second.c_str());
+        std::vector<uint8_t> buffer(SixLowPanGhcEngine::DICTIONARY_SIZE);
+        src.GetBytes(buffer.data());
+        dst.GetBytes(buffer.data() + 16);
+        std::copy(g_ghcStaticDictionary.begin(), g_ghcStaticDictionary.end(), buffer.begin() + 32);
+
+        // Zero runs, dictionary slices, repeats of earlier input, bytes of a small alphabet.
+        const uint32_t inputLen = rng->GetInteger(1, maxLen);
+        std::vector<uint8_t> input;
+        while (input.size() < inputLen)
+        {
+            switch (rng->GetInteger(0, 3))
+            {
+            case 0:
+                input.insert(input.end(), rng->GetInteger(1, 6), 0);
+                break;
+            case 1: {
+                const uint32_t from = rng->GetInteger(0, 46);
+                const uint32_t len = rng->GetInteger(2, 48 - from);
+                input.insert(input.end(), buffer.begin() + from, buffer.begin() + from + len);
+                break;
+            }
+            case 2:
+                if (!input.empty())
+                {
+                    const uint32_t from =
+                        rng->GetInteger(0, static_cast<uint32_t>(input.size()) - 1);
+                    const uint32_t len = rng->GetInteger(1, 8);
+                    for (uint32_t t = 0; t < len; t++)
+                    {
+                        const uint8_t value = input[from + t];
+                        input.push_back(value);
+                    }
+                }
+                break;
+            default:
+                input.push_back(
+                    alphabet[rng->GetInteger(0, static_cast<uint32_t>(alphabet.size()) - 1)]);
+            }
+        }
+        input.resize(inputLen);
+        buffer.insert(buffer.end(), input.begin(), input.end());
+
+        const uint32_t minimum = MinimumSize(buffer, inputLen);
+        const bool stopCode = (round % 4 == 3);
+        const uint32_t expected = (minimum < inputLen) ? minimum + (stopCode ? 1 : 0) : 0;
+        const std::string tag = "input " + std::to_string(round);
+
+        std::array<uint8_t, 64> compressed{};
+        const uint32_t compLen =
+            SixLowPanGhcEngine::Compress(src,
+                                         dst,
+                                         input.data(),
+                                         inputLen,
+                                         compressed.data(),
+                                         static_cast<uint32_t>(compressed.size()),
+                                         stopCode);
+        NS_TEST_ASSERT_MSG_EQ(compLen,
+                              expected,
+                              tag + ": size differs from the exhaustive minimum");
+        if (compLen > 0)
+        {
+            std::array<uint8_t, maxLen> decompressed{};
+            const uint32_t decompLen = SixLowPanGhcEngine::Decompress(src,
+                                                                      dst,
+                                                                      compressed.data(),
+                                                                      compLen,
+                                                                      decompressed.data(),
+                                                                      maxLen,
+                                                                      stopCode);
+            NS_TEST_ASSERT_MSG_EQ(decompLen, inputLen, tag + ": decompressed length mismatch");
+            NS_TEST_ASSERT_MSG_EQ(std::memcmp(input.data(), decompressed.data(), inputLen),
+                                  0,
+                                  tag + ": decompressed data must match");
+        }
+    }
+}
+
+// ============================================================================
 //  Test Suite
 // ============================================================================
 
@@ -995,6 +1441,8 @@ SixlowpanGhcTestSuite::SixlowpanGhcTestSuite()
     AddTestCase(new SixlowpanGhcHeaderTest(), TestCase::Duration::QUICK);
     AddTestCase(new SixlowpanGhcUdpImplTest(), TestCase::Duration::QUICK);
     AddTestCase(new SixlowpanGhcAppendixATest(), TestCase::Duration::QUICK);
+    AddTestCase(new SixlowpanGhcMinimumSizeTest(), TestCase::Duration::QUICK);
+    AddTestCase(new SixlowpanGhcExhaustiveTest(), TestCase::Duration::QUICK);
 }
 
 static SixlowpanGhcTestSuite g_sixlowpanGhcTestSuite;

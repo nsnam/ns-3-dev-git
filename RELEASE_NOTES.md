@@ -67,6 +67,7 @@ but other contemporaneous versions may also work.
 - (tcp) `TcpSocketBase::Send()` after `ShutdownSend()` no longer adds the data it rejects to the transmission buffer.
 - (tcp) TCP timestamps are compared modulo 2^32, so that a connection keeps echoing timestamps and measuring the RTT across the wraparound of the timestamp clock (after about 49.7 days of simulated time).
 - (tcp) A listening socket no longer makes the connections it accepts ignore the timestamps of a peer whose clock starts below that of an earlier peer.
+- (sixlowpan) #1411 The GHC compressor now emits a minimum-size RFC 7400 bytecode. The greedy longest-match encoding, limited to 17-byte copies, could be longer than necessary.
 - (visualizer) PyViz no longer aborts when trace sources of modules that are not built (such as LTE) are missing.
 - (visualizer) PyViz simulations no longer slow down over time: stepping now goes through `Simulator::Run()`, which stops `Time` from tracking every `Time` object.
 - (visualizer) Restarting a PyViz simulation no longer aborts when the scenario uses `Names`, and no longer frees objects the scenario created from Python.
