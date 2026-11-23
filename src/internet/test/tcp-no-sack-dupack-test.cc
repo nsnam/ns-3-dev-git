@@ -11,6 +11,8 @@
 #include "ns3/simulator.h"
 #include "ns3/tcp-tx-buffer.h"
 
+#include <algorithm>
+
 using namespace ns3;
 
 NS_LOG_COMPONENT_DEFINE("TcpNoSackDupAckTestSuite");
@@ -80,21 +82,26 @@ TcpSocketDupAcker::Fork()
  * @ingroup internet-test
  *
  * @brief Check that, without SACK, duplicate ACKs below the threshold do not
- * cause a loss to be inferred (see @issueid{1107}).
+ * cause a loss to be inferred (see @issueid{1107}), and that the duplicate
+ * ACKs are accounted for as specified on a partial ACK (see @issueid{1384}).
  *
- * Without SACK, the sender accounts for each duplicate ACK by guessing that
- * a segment has been SACKed. The receiver of this test sends some additional
- * duplicate ACKs, so that the sender holds more guesses than the segments
- * actually received out of order. The test checks that those guesses are
- * dropped when the cumulative ACK advances outside of fast recovery, or
- * ends it, instead of being turned into a lost segment.
+ * Without SACK, the sender accounts for each duplicate ACK by presuming that
+ * a segment has been delivered. The receiver of this test sends some
+ * additional duplicate ACKs, so that the sender presumes more segments
+ * delivered than those actually received out of order. The test checks that
+ * the amount presumed delivered is dropped when the cumulative ACK advances
+ * outside of fast recovery, or ends it, instead of being turned into a lost
+ * segment.
  *
- * Two scenarios are supported. With no segment dropped, the receiver
+ * Three scenarios are supported. With no segment dropped, the receiver
  * duplicates two consecutive ACKs, each of which acknowledges one segment:
  * the sender must never enter fast recovery nor retransmit. With one segment
  * dropped, the receiver sends one additional duplicate ACK during fast
  * recovery: the sender must enter fast recovery once and retransmit only
- * the dropped segment.
+ * the dropped segment. With two segments of the same window dropped, the
+ * first retransmission is acknowledged by a partial ACK: the amount presumed
+ * delivered must then be reduced as RFC 6582 specifies, and the sender must
+ * retransmit only the two dropped segments, in a single fast recovery.
  */
 class TcpNoSackDupAckTest : public TcpGeneralTest
 {
@@ -103,8 +110,9 @@ class TcpNoSackDupAckTest : public TcpGeneralTest
      * @brief Constructor.
      * @param desc Description.
      * @param toDrop Sequence number of the segment to drop (0 to drop none).
+     * @param toDropLater Sequence number of a second segment to drop (0 to drop none).
      */
-    TcpNoSackDupAckTest(const std::string& desc, uint32_t toDrop);
+    TcpNoSackDupAckTest(const std::string& desc, uint32_t toDrop, uint32_t toDropLater = 0);
 
   protected:
     void ConfigureEnvironment() override;
@@ -114,6 +122,10 @@ class TcpNoSackDupAckTest : public TcpGeneralTest
     void Tx(const Ptr<const Packet> p, const TcpHeader& h, SocketWho who) override;
     void CongStateTrace(const TcpSocketState::TcpCongState_t oldValue,
                         const TcpSocketState::TcpCongState_t newValue) override;
+    void RcvAck(const Ptr<const TcpSocketState> tcb, const TcpHeader& h, SocketWho who) override;
+    void ProcessedAck(const Ptr<const TcpSocketState> tcb,
+                      const TcpHeader& h,
+                      SocketWho who) override;
     void FinalChecks() override;
 
   private:
@@ -123,6 +135,7 @@ class TcpNoSackDupAckTest : public TcpGeneralTest
     void InjectDupAck();
 
     uint32_t m_toDrop;               //!< Sequence number to drop (0 to drop none)
+    uint32_t m_toDropLater;          //!< Second sequence number to drop (0 to drop none)
     SequenceNumber32 m_highestSeqTx; //!< Highest sequence number sent by the sender
     SequenceNumber32 m_lastAckTx;    //!< Last ACK number sent by the receiver
     uint32_t m_advancingAcks{0};     //!< ACKs sent by the receiver that advance the ACK number
@@ -133,11 +146,19 @@ class TcpNoSackDupAckTest : public TcpGeneralTest
     uint32_t m_disorderEntries{0};   //!< Number of times the sender entered CA_DISORDER
     uint32_t m_recoveryEntries{0};   //!< Number of times the sender entered CA_RECOVERY
     uint32_t m_lossEntries{0};       //!< Number of times the sender entered CA_LOSS
+    uint32_t m_partialAcks{0};       //!< Partial ACKs received by the sender
+    bool m_priorRecovery{false};     //!< Sender in CA_RECOVERY before processing an ACK
+    uint32_t m_priorRenoSacked{0};   //!< Bytes presumed delivered before processing an ACK
+    SequenceNumber32 m_priorHead;    //!< First unacknowledged byte before processing an ACK
+    SequenceNumber32 m_priorHighTx;  //!< Highest byte sent, plus one, before processing an ACK
 };
 
-TcpNoSackDupAckTest::TcpNoSackDupAckTest(const std::string& desc, uint32_t toDrop)
+TcpNoSackDupAckTest::TcpNoSackDupAckTest(const std::string& desc,
+                                         uint32_t toDrop,
+                                         uint32_t toDropLater)
     : TcpGeneralTest(desc),
       m_toDrop(toDrop),
+      m_toDropLater(toDropLater),
       m_highestSeqTx(0),
       m_lastAckTx(1)
 {
@@ -177,6 +198,10 @@ TcpNoSackDupAckTest::CreateReceiverErrorModel()
     {
         errorModel->AddSeqToKill(SequenceNumber32(m_toDrop));
     }
+    if (m_toDropLater != 0)
+    {
+        errorModel->AddSeqToKill(SequenceNumber32(m_toDropLater));
+    }
     return errorModel;
 }
 
@@ -207,8 +232,10 @@ TcpNoSackDupAckTest::Tx(const Ptr<const Packet> p, const TcpHeader& h, SocketWho
             ++m_retransmissions;
             if (m_toDrop != 0)
             {
-                NS_TEST_ASSERT_MSG_EQ(h.GetSequenceNumber(),
-                                      SequenceNumber32(m_toDrop),
+                NS_TEST_ASSERT_MSG_EQ((h.GetSequenceNumber() == SequenceNumber32(m_toDrop) ||
+                                       (m_toDropLater != 0 &&
+                                        h.GetSequenceNumber() == SequenceNumber32(m_toDropLater))),
+                                      true,
                                       "Retransmitted a segment that was not dropped");
             }
         }
@@ -276,7 +303,7 @@ TcpNoSackDupAckTest::CongStateTrace(const TcpSocketState::TcpCongState_t oldValu
                               0,
                               "A segment is marked as lost when going back to CA_OPEN from "
                                   << TcpSocketState::TcpCongStateName[oldValue]);
-        NS_TEST_ASSERT_MSG_EQ(GetTxBuffer(SENDER)->GetSacked(),
+        NS_TEST_ASSERT_MSG_EQ(GetTxBuffer(SENDER)->GetRenoSacked(),
                               0,
                               "A guessed SACK is left when going back to CA_OPEN from "
                                   << TcpSocketState::TcpCongStateName[oldValue]);
@@ -284,6 +311,67 @@ TcpNoSackDupAckTest::CongStateTrace(const TcpSocketState::TcpCongState_t oldValu
     default:
         break;
     }
+}
+
+void
+TcpNoSackDupAckTest::RcvAck(const Ptr<const TcpSocketState> tcb,
+                            const TcpHeader& h [[maybe_unused]],
+                            SocketWho who)
+{
+    if (who != SENDER)
+    {
+        return;
+    }
+
+    m_priorRecovery = (tcb->m_congState == TcpSocketState::CA_RECOVERY);
+    m_priorRenoSacked = GetTxBuffer(SENDER)->GetRenoSacked();
+    m_priorHead = GetTxBuffer(SENDER)->HeadSequence();
+    m_priorHighTx = tcb->m_highTxMark.Get();
+}
+
+void
+TcpNoSackDupAckTest::ProcessedAck(const Ptr<const TcpSocketState> tcb,
+                                  const TcpHeader& h,
+                                  SocketWho who)
+{
+    if (who != SENDER)
+    {
+        return;
+    }
+
+    NS_TEST_ASSERT_MSG_EQ(GetTxBuffer(SENDER)->GetSacked(),
+                          0,
+                          "The scoreboard is used without SACK");
+
+    // A partial ACK advances the cumulative ACK without ending fast recovery
+    if (!m_priorRecovery || tcb->m_congState != TcpSocketState::CA_RECOVERY ||
+        h.GetAckNumber() <= m_priorHead)
+    {
+        return;
+    }
+    ++m_partialAcks;
+
+    // RFC 6582, Section 3.2, step 3: the amount is reduced by the data
+    // acknowledged, less one segment if at least one segment is acknowledged;
+    // it then cannot exceed the data sent after the new head, when the ACK
+    // is processed. All the segments of this test have the same size.
+    const uint32_t segmentSize = GetSegSize(SENDER);
+    const auto acked = static_cast<uint32_t>(h.GetAckNumber() - m_priorHead);
+    const uint32_t deflation = (acked >= segmentSize) ? acked - segmentSize : acked;
+    const auto outstanding = static_cast<uint32_t>(m_priorHighTx - h.GetAckNumber());
+    const uint32_t limit = (outstanding > segmentSize) ? outstanding - segmentSize : 0;
+    const uint32_t expected =
+        std::min((m_priorRenoSacked > deflation) ? m_priorRenoSacked - deflation : 0, limit);
+
+    NS_LOG_DEBUG("Partial ACK for " << acked << " bytes, presumed delivered before "
+                                    << m_priorRenoSacked << " and after "
+                                    << GetTxBuffer(SENDER)->GetRenoSacked());
+    NS_TEST_ASSERT_MSG_EQ(GetTxBuffer(SENDER)->GetRenoSacked(),
+                          expected,
+                          "Wrong amount presumed delivered after a partial ACK");
+    NS_TEST_ASSERT_MSG_EQ(GetTxBuffer(SENDER)->GetLost(),
+                          segmentSize,
+                          "The first unacknowledged segment is not lost after a partial ACK");
 }
 
 void
@@ -300,9 +388,13 @@ TcpNoSackDupAckTest::FinalChecks()
     }
     else
     {
+        const uint32_t drops = (m_toDropLater != 0) ? 2 : 1;
         NS_TEST_ASSERT_MSG_EQ(m_injectedDupAcks, 1, "Additional dupack not sent");
         NS_TEST_ASSERT_MSG_EQ(m_recoveryEntries, 1, "Fast recovery not entered exactly once");
-        NS_TEST_ASSERT_MSG_EQ(m_retransmissions, 1, "Not exactly one segment retransmitted");
+        NS_TEST_ASSERT_MSG_EQ(m_retransmissions,
+                              drops,
+                              "Not only the dropped segments retransmitted");
+        NS_TEST_ASSERT_MSG_EQ(m_partialAcks, drops - 1, "Unexpected number of partial ACKs");
     }
 }
 
@@ -321,6 +413,9 @@ class TcpNoSackDupAckTestSuite : public TestSuite
                     TestCase::Duration::QUICK);
         AddTestCase(new TcpNoSackDupAckTest("Dupacks below the threshold, no drop", 0),
                     TestCase::Duration::QUICK);
+        AddTestCase(
+            new TcpNoSackDupAckTest("Additional dupack in fast recovery, two drops", 1001, 2501),
+            TestCase::Duration::QUICK);
     }
 };
 

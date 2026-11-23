@@ -148,6 +148,12 @@ TcpTxBuffer::GetSacked() const
     return m_sackedOut;
 }
 
+uint32_t
+TcpTxBuffer::GetRenoSacked() const
+{
+    return m_renoSacked;
+}
+
 void
 TcpTxBuffer::SetHeadSequence(const SequenceNumber32& seq)
 {
@@ -332,6 +338,12 @@ TcpTxBuffer::GetTransmittedSegment(uint32_t numBytes, const SequenceNumber32& se
     }
 
     TcpTxItem* item = GetPacketFromList(m_sentList, m_firstByteSeq, s, seq, &listEdited);
+
+    if (listEdited)
+    {
+        // Merging items can enlarge the head, which lowers the limit
+        LimitRenoSacked();
+    }
 
     if (!item->m_retrans)
     {
@@ -665,6 +677,7 @@ TcpTxBuffer::DiscardUpTo(const SequenceNumber32& seq, const Callback<void, TcpTx
                                  << " sacked: " << m_sackedOut);
 
     // Scan the buffer and discard packets
+    const uint32_t sizeBeforeDiscard = m_size;
     uint32_t offset = seq - m_firstByteSeq.Get(); // Number of bytes to remove
     uint32_t pktSize;
     auto i = m_sentList.begin();
@@ -739,8 +752,9 @@ TcpTxBuffer::DiscardUpTo(const SequenceNumber32& seq, const Callback<void, TcpTx
         {
             NS_ASSERT(!head->m_lost);
             // It is not possible to have the UNA sacked; otherwise, it would
-            // have been ACKed. This is, most likely, incorrect guessing
-            // when adding Reno dupacks in the count.
+            // have been ACKed.
+            NS_LOG_DEBUG("Segment at SND.UNA " << seq
+                                               << " was marked as SACKed; possible SACK reneging");
             head->m_sacked = false;
             m_sackedOut -= head->m_packet->GetSize();
             NS_LOG_INFO("Moving the SACK flag from the HEAD to another segment");
@@ -762,6 +776,18 @@ TcpTxBuffer::DiscardUpTo(const SequenceNumber32& seq, const Callback<void, TcpTx
     {
         m_sackSeen = false;
         m_highestSack = std::make_pair(m_sentList.end(), SequenceNumber32(0));
+    }
+
+    if (!m_sackEnabled && m_renoSacked > 0)
+    {
+        // RFC 6582, Section 3.2, step 3: deflate by the amount of new data
+        // acknowledged, and add back one segment if at least one segment
+        // was acknowledged. The result cannot be negative, because the
+        // bytes in flight cannot exceed the bytes outstanding.
+        const uint32_t acked = sizeBeforeDiscard - m_size;
+        const uint32_t deflation = (acked >= m_segmentSize) ? acked - m_segmentSize : acked;
+        m_renoSacked = (m_renoSacked > deflation) ? m_renoSacked - deflation : 0;
+        LimitRenoSacked();
     }
 
     NS_LOG_DEBUG("Discarded up to " << seq << " lost: " << m_lostOut << " retrans: " << m_retrans
@@ -1102,11 +1128,12 @@ TcpTxBuffer::NextSeg(SequenceNumber32* seq, SequenceNumber32* seqHigh, bool isRe
 uint32_t
 TcpTxBuffer::BytesInFlight() const
 {
-    NS_ASSERT_MSG(m_sackedOut + m_lostOut <= m_sentSize,
-                  "Count of sacked " << m_sackedOut << " and lost " << m_lostOut
+    NS_ASSERT_MSG(m_sackedOut + m_renoSacked + m_lostOut <= m_sentSize,
+                  "Count of sacked " << m_sackedOut << ", presumed delivered " << m_renoSacked
+                                     << " and lost " << m_lostOut
                                      << " is out of sync with sent list size " << m_sentSize << " "
                                      << *this);
-    uint32_t leftOut = m_sackedOut + m_lostOut;
+    uint32_t leftOut = m_sackedOut + m_renoSacked + m_lostOut;
     uint32_t retrans = m_retrans;
 
     NS_LOG_INFO("Sent size: " << m_sentSize << " leftOut: " << leftOut << " retrans: " << retrans);
@@ -1245,6 +1272,7 @@ TcpTxBuffer::ResetRenoSack()
 {
     NS_LOG_FUNCTION(this);
 
+    m_renoSacked = 0;
     m_sackedOut = 0;
     for (auto it = m_sentList.begin(); it != m_sentList.end(); ++it)
     {
@@ -1281,6 +1309,7 @@ TcpTxBuffer::ResetSentList()
     m_lostOut = 0;
     m_retrans = 0;
     m_sackedOut = 0;
+    m_renoSacked = 0;
     m_sackSeen = false;
     m_highestSack = std::make_pair(m_sentList.end(), SequenceNumber32(0));
 }
@@ -1300,6 +1329,7 @@ TcpTxBuffer::ResetLastSegmentSent()
             m_retrans -= item->m_packet->GetSize();
         }
         m_appList.insert(m_appList.begin(), item);
+        LimitRenoSacked();
     }
     ConsistencyCheck();
 }
@@ -1313,6 +1343,7 @@ TcpTxBuffer::SetSentListLost(bool resetSack)
     if (resetSack)
     {
         m_sackedOut = 0;
+        m_renoSacked = 0;
         m_lostOut = m_sentSize;
         m_sackSeen = false;
         m_highestSack = std::make_pair(m_sentList.end(), SequenceNumber32(0));
@@ -1417,16 +1448,16 @@ TcpTxBuffer::AddRenoSack()
 {
     NS_LOG_FUNCTION(this);
 
-    if (m_sackEnabled)
+    if (!m_sackEnabled)
     {
-        NS_ASSERT(m_sentList.size() > 1);
+        // RFC 5681, Section 3.2, steps 3 and 4: each duplicate ACK stands for
+        // one segment that has left the network. Which segment has left is unknown,
+        // so it is not recorded in the scoreboard.
+        m_renoSacked += m_segmentSize;
+        LimitRenoSacked();
+        NS_LOG_INFO("Added a Reno SACK, bytes presumed delivered: " << m_renoSacked);
+        return;
     }
-    else
-    {
-        NS_ASSERT(!m_sentList.empty());
-    }
-
-    m_renoSack = true;
 
     // We can _never_ SACK the head, so start from the second segment sent
     auto it = ++m_sentList.begin();
@@ -1453,6 +1484,28 @@ TcpTxBuffer::AddRenoSack()
     }
 
     ConsistencyCheck();
+}
+
+void
+TcpTxBuffer::LimitRenoSacked()
+{
+    // RFC 5681, Section 3.2, step 4 allows limiting the inflation to the
+    // number of outstanding segments, without saying how. As Linux does
+    // (tcp_limit_reno_sacked()), keep out the lost data and at least one
+    // hole, which is the head; here in bytes rather than in packets
+    uint32_t excluded = m_sackedOut + m_lostOut;
+    if (!m_sentList.empty() && !m_sentList.front()->m_lost)
+    {
+        excluded += m_sentList.front()->m_packet->GetSize();
+    }
+    const uint32_t limit = (m_sentSize > excluded) ? m_sentSize - excluded : 0;
+
+    if (m_renoSacked > limit)
+    {
+        NS_LOG_INFO("Limiting the bytes presumed delivered from " << m_renoSacked << " to "
+                                                                  << limit);
+        m_renoSacked = limit;
+    }
 }
 
 void
@@ -1526,7 +1579,8 @@ operator<<(std::ostream& os, const TcpTxBuffer& tcpTxBuf)
     os << "Sent list: " << ss.str() << ", size = " << tcpTxBuf.m_sentList.size()
        << " Total size: " << tcpTxBuf.m_size << " m_firstByteSeq = " << tcpTxBuf.m_firstByteSeq
        << " m_sentSize = " << tcpTxBuf.m_sentSize << " m_retransOut = " << tcpTxBuf.m_retrans
-       << " m_lostOut = " << tcpTxBuf.m_lostOut << " m_sackedOut = " << tcpTxBuf.m_sackedOut;
+       << " m_lostOut = " << tcpTxBuf.m_lostOut << " m_sackedOut = " << tcpTxBuf.m_sackedOut
+       << " m_renoSacked = " << tcpTxBuf.m_renoSacked;
 
     NS_ASSERT(sentSize == tcpTxBuf.m_sentSize);
     NS_ASSERT(tcpTxBuf.m_size - tcpTxBuf.m_sentSize == appSize);

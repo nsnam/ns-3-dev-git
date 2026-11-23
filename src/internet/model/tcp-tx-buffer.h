@@ -103,7 +103,9 @@ class Packet;
  * that it considers as lost, following the specifications made in RFC 6675
  * (for more detail please see the method UpdateLostCount). In case of SACKless
  * connection, the TcpSocketImplementation should provide hints through
- * the MarkHeadAsLost and AddRenoSack methods.
+ * the MarkHeadAsLost and AddRenoSack methods. The latter does not mark any
+ * segment: it maintains a count of bytes, which is subtracted from the bytes
+ * in flight.
  *
  * @see BytesInFlight
  * @see Size
@@ -214,6 +216,16 @@ class TcpTxBuffer : public Object
     uint32_t GetSacked() const;
 
     /**
+     * @brief Get the bytes presumed delivered on behalf of duplicate ACKs.
+     *
+     * Used only when SACK is disabled; it is not included in GetSacked().
+     *
+     * @return the bytes presumed delivered.
+     * @see AddRenoSack
+     */
+    uint32_t GetRenoSacked() const;
+
+    /**
      * @brief Append a data packet to the end of the buffer
      *
      * @param p The packet to be appended to the Tx buffer
@@ -270,6 +282,11 @@ class TcpTxBuffer : public Object
 
     /**
      * @brief Discard data up to but not including this sequence number.
+     *
+     * When SACK is disabled, the bytes presumed delivered on behalf of
+     * duplicate ACKs (see AddRenoSack) are reduced by the amount of data
+     * discarded, less one segment if at least one segment is discarded
+     * (RFC 6582, Section 3.2, step 3).
      *
      * @param seq The first sequence number to maintain after discarding all the
      * previous sequences.
@@ -371,23 +388,31 @@ class TcpTxBuffer : public Object
     void MarkHeadAsLost();
 
     /**
-     * @brief Emulate SACKs for SACKless connection: account for a new dupack.
+     * @brief Account for a duplicate ACK received on a SACKless connection.
      *
-     * The method walk the list of the sent segment until it finds a segment
-     * that was not accounted in the sackedOut count. The head will never
-     * be included. To reset the information added with this function (e.g.,
-     * after an RTO) please use ResetRenoSack.
+     * A duplicate ACK tells the sender that a segment has left the network,
+     * but not which one. One segment size is therefore added to a count of
+     * bytes presumed delivered (RFC 5681, Section 3.2, steps 3 and 4), which
+     * BytesInFlight subtracts; ns-3 does not inflate the congestion window
+     * instead. The count is kept apart from the scoreboard, and is limited to
+     * the sent bytes that are neither lost nor part of the head (the RFC
+     * permits a limit; its form follows tcp_limit_reno_sacked() in Linux).
+     * It is reduced by DiscardUpTo and cleared by ResetRenoSack.
      *
-     * The method DiscardUpTo, when invoked, will make sure to properly clean any
-     * flag on the discarded item. As example, if the implementation discard an item
-     * that is marked as sacked, the sackedOut count is decreased accordingly.
+     * Every duplicate ACK is credited a full segment size, so the bytes in
+     * flight are underestimated if the sender transmits smaller segments.
+     *
+     * When SACK is enabled, this method is only used by DiscardUpTo, to move
+     * the SACK flag of the head to the first segment after it that is not
+     * SACKed.
      */
     void AddRenoSack();
 
     /**
      * @brief Reset the SACKs.
      *
-     * Reset the Scoreboard from all SACK information. This method also works in
+     * Reset the Scoreboard from all SACK information, and the bytes presumed
+     * delivered on behalf of duplicate ACKs. This method also works in
      * case the SACKs are set by the Update method.
      */
     void ResetRenoSack();
@@ -454,6 +479,13 @@ class TcpTxBuffer : public Object
      * @param size size to remove (can be different from pktSize because of fragmentation)
      */
     void RemoveFromCounts(TcpTxItem* item, uint32_t size);
+
+    /**
+     * @brief Limit the bytes presumed delivered on behalf of duplicate ACKs
+     *
+     * @see AddRenoSack
+     */
+    void LimitRenoSacked();
 
     /**
      * @brief Decide if a segment is lost based on RFC 6675 algorithm.
@@ -630,7 +662,7 @@ class TcpTxBuffer : public Object
 
     uint32_t m_dupAckThresh{0}; //!< Duplicate Ack threshold from TcpSocketBase
     uint32_t m_segmentSize{0};  //!< Segment size from TcpSocketBase
-    bool m_renoSack{false};     //!< Indicates if AddRenoSack was called
+    uint32_t m_renoSacked{0};   //!< Bytes presumed delivered from duplicate ACKs (no SACK)
     bool m_sackEnabled{true};   //!< Indicates if SACK is enabled on this connection
     bool m_sackSeen{false};     //!< Indicates if a SACK was received
 

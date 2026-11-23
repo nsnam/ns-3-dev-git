@@ -1625,6 +1625,32 @@ provided by TcpTxBuffer to query the scoreboard; please refer to the Doxygen
 documentation (and to in-code comments) if you want to learn more about this
 implementation.
 
+When SACK is disabled, a duplicate ACK tells the sender that a segment has
+left the network, but not which one, so nothing is recorded in the scoreboard.
+TcpTxBuffer instead maintains a number of bytes presumed delivered, which is
+subtracted from the bytes in flight. Because ns-3 keeps the congestion window
+and the bytes in flight in bytes, the rules are those of the RFCs, rather than
+those of Linux (which counts packets):
+
+* each duplicate ACK adds one segment size (RFC 5681, Section 3.2, steps 3
+  and 4). ns-3 does not inflate the congestion window during fast recovery;
+  reducing the bytes in flight has the same effect on what can be sent;
+* a partial ACK removes the bytes that it acknowledges and, if these are at
+  least one segment size, adds one segment size back (RFC 6582, Section 3.2,
+  step 3). The result is not allowed to become negative;
+* the amount is cleared when an ACK ends fast recovery, when the cumulative
+  ACK advances outside of fast recovery, and upon a retransmission timeout.
+
+RFC 5681 allows the sender to limit this amount to the number of outstanding
+segments, without specifying how. Here Linux is followed (``tcp_limit_reno_sacked()``),
+with its rule expressed in bytes: the amount never exceeds the bytes sent that
+are neither marked as lost nor part of the first unacknowledged segment.
+
+Since every duplicate ACK is credited one full segment size, the bytes in
+flight are underestimated when the sender transmits segments smaller than the
+segment size (e.g., an application-limited sender), and part of that credit
+can remain after a partial ACK. The limit above bounds the error.
+
 For an academic peer-reviewed paper on the SACK implementation in ns-3,
 please refer to https://dl.acm.org/citation.cfm?id=3067666.
 

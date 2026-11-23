@@ -2257,8 +2257,8 @@ TcpSocketBase::ProcessAck(const SequenceNumber32& ackNumber,
             if (!m_sackEnabled)
             {
                 NS_ASSERT_MSG(
-                    m_txBuffer->GetSacked() == 0,
-                    "Some segment got dup-acked in CA_LOSS state: " << m_txBuffer->GetSacked());
+                    m_txBuffer->GetRenoSacked() == 0,
+                    "Some segment got dup-acked in CA_LOSS state: " << m_txBuffer->GetRenoSacked());
             }
             NewAck(ackNumber, true);
         }

@@ -9,7 +9,9 @@
 #include "ns3/tcp-tx-buffer.h"
 #include "ns3/test.h"
 
+#include <algorithm>
 #include <limits>
+#include <vector>
 
 using namespace ns3;
 
@@ -39,6 +41,10 @@ class TcpTxBufferTestCase : public TestCase
     void TestTransmittedBlock();
     /** @brief Test that a guessed (Reno) SACK on the new head is not a loss (see @issueid{1107}) */
     void TestRenoSackDiscard();
+    /** @brief Test the duplicate ACK accounting without SACK (see @issueid{1384}) */
+    void TestRenoSackPartialAck();
+    /** @brief Test the duplicate ACK accounting without SACK, with small segments */
+    void TestRenoSackSmallSegments();
     /** @brief Test the generation of the "next" block */
     void TestNextSeg();
     /** @brief Test the logic of merging items in GetTransmittedSegment()
@@ -83,6 +89,8 @@ TcpTxBufferTestCase::DoRun()
     Simulator::Schedule(Seconds(0), &TcpTxBufferTestCase::TestTransmittedBlock, this);
     Simulator::Schedule(Seconds(0), &TcpTxBufferTestCase::TestNextSeg, this);
     Simulator::Schedule(Seconds(0), &TcpTxBufferTestCase::TestRenoSackDiscard, this);
+    Simulator::Schedule(Seconds(0), &TcpTxBufferTestCase::TestRenoSackPartialAck, this);
+    Simulator::Schedule(Seconds(0), &TcpTxBufferTestCase::TestRenoSackSmallSegments, this);
 
     /*
      * Case for transmitted block:
@@ -323,10 +331,11 @@ TcpTxBufferTestCase::TestNextSeg()
 void
 TcpTxBufferTestCase::TestRenoSackDiscard()
 {
-    // With SACK disabled, each dupack is accounted for by guessing a SACKed
-    // segment (AddRenoSack). When a cumulative ACK makes a guessed segment
-    // the head, the guess moves to a later segment, but the buffer must not
-    // mark the head as lost; whether it is lost is decided by the socket
+    // With SACK disabled, each dupack is accounted for by presuming that one
+    // segment has been delivered (AddRenoSack), without marking any segment.
+    // A cumulative ACK for the head alone does not change that amount, and
+    // the buffer must not mark the new head as lost; whether it is lost is
+    // decided by the socket
     const uint32_t segmentSize = 100;
     const uint32_t dupAckThresh = 3;
 
@@ -349,16 +358,22 @@ TcpTxBufferTestCase::TestRenoSackDiscard()
         {
             txBuf->AddRenoSack();
         }
-        NS_TEST_ASSERT_MSG_EQ(txBuf->GetSacked(),
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(),
                               guesses * segmentSize,
                               "Reno SACKs not accounted for");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetSacked(), 0, "Reno SACKs written to the scoreboard");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(),
+                              (8 - guesses) * segmentSize,
+                              "Reno SACKs not removed from the bytes in flight");
 
-        // The cumulative ACK acknowledges the first segment, so a segment
-        // which was guessed as SACKed becomes the head of the buffer
+        // The cumulative ACK acknowledges the first segment only
         txBuf->DiscardUpTo(SequenceNumber32(1 + segmentSize));
-        NS_TEST_ASSERT_MSG_EQ(txBuf->GetSacked(),
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(),
                               guesses * segmentSize,
-                              "Guessed SACK not moved with " << guesses << " guessed SACKs");
+                              "Reno SACKs not kept with " << guesses << " guessed SACKs");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(),
+                              (7 - guesses) * segmentSize,
+                              "Wrong bytes in flight with " << guesses << " guessed SACKs");
         NS_TEST_ASSERT_MSG_EQ(txBuf->GetLost(),
                               0,
                               "A segment was marked as lost with " << guesses << " guessed SACKs");
@@ -367,8 +382,135 @@ TcpTxBufferTestCase::TestRenoSackDiscard()
                               "New head marked as lost with " << guesses << " guessed SACKs");
 
         txBuf->ResetRenoSack();
-        NS_TEST_ASSERT_MSG_EQ(txBuf->GetSacked(), 0, "Guessed SACKs not reset");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(), 0, "Guessed SACKs not reset");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(),
+                              7 * segmentSize,
+                              "Guessed SACKs not returned to the bytes in flight");
     }
+}
+
+void
+TcpTxBufferTestCase::TestRenoSackPartialAck()
+{
+    // With SACK disabled and segments of full size, a cumulative ACK for n
+    // segments removes n - 1 guesses (RFC 6582, Section 3.2, step 3), and the
+    // guesses never exceed the segments outstanding after the head
+    const uint32_t segmentSize = 100;
+    const uint32_t numSegments = 8;
+
+    /// Parameters and expected result of a cumulative ACK
+    struct PartialAckCase
+    {
+        uint32_t dupAcks;         //!< Duplicate ACKs received before the cumulative ACK
+        uint32_t ackedSegments;   //!< Segments acknowledged by the cumulative ACK
+        uint32_t expectedGuesses; //!< Guesses expected after the cumulative ACK
+    };
+
+    const std::vector<PartialAckCase> cases{
+        {3, 2, 2},  // one guess acknowledged
+        {3, 3, 1},  // two guesses acknowledged
+        {3, 4, 0},  // all the guesses acknowledged
+        {1, 3, 0},  // more segments acknowledged than guesses
+        {7, 2, 5},  // limited to the five segments after the new head
+        {10, 1, 6}, // surplus dupacks, limited before and after the ACK
+        {7, 7, 0},  // only the new head is left
+    };
+
+    for (const auto& c : cases)
+    {
+        Ptr<TcpTxBuffer> txBuf = CreateObject<TcpTxBuffer>();
+        txBuf->SetRWndCallback(MakeCallback(&TcpTxBufferTestCase::GetRWnd, this));
+        txBuf->SetHeadSequence(SequenceNumber32(1));
+        txBuf->SetSegmentSize(segmentSize);
+        txBuf->SetSackEnabled(false);
+        txBuf->SetDupAckThresh(3);
+
+        txBuf->Add(Create<Packet>(segmentSize * numSegments));
+        for (uint32_t i = 0; i < numSegments; ++i)
+        {
+            txBuf->CopyFromSequence(segmentSize, SequenceNumber32(1 + i * segmentSize));
+        }
+
+        for (uint32_t i = 0; i < c.dupAcks; ++i)
+        {
+            txBuf->AddRenoSack();
+        }
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(),
+                              std::min(c.dupAcks, numSegments - 1) * segmentSize,
+                              "Wrong guesses after " << c.dupAcks << " dupacks");
+
+        const uint32_t left = numSegments - c.ackedSegments;
+        txBuf->DiscardUpTo(SequenceNumber32(1 + c.ackedSegments * segmentSize));
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(),
+                              c.expectedGuesses * segmentSize,
+                              "Wrong guesses after " << c.dupAcks << " dupacks and an ACK for "
+                                                     << c.ackedSegments << " segments");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(),
+                              (left - c.expectedGuesses) * segmentSize,
+                              "Wrong bytes in flight after "
+                                  << c.dupAcks << " dupacks and an ACK for " << c.ackedSegments
+                                  << " segments");
+
+        // The socket marks the new head as lost on a partial ACK; that does
+        // not change the guesses
+        txBuf->MarkHeadAsLost();
+        NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(),
+                              c.expectedGuesses * segmentSize,
+                              "Guesses changed by marking the head as lost");
+        NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(),
+                              (left - 1 - c.expectedGuesses) * segmentSize,
+                              "Wrong bytes in flight after marking the head as lost");
+    }
+}
+
+void
+TcpTxBufferTestCase::TestRenoSackSmallSegments()
+{
+    // The accounting is in bytes: a dupack adds one segment size whatever the
+    // size of the segments sent (RFC 5681, Section 3.2), and a cumulative ACK
+    // removes the bytes acknowledged, less one segment size if it acknowledges
+    // at least that much (RFC 6582, Section 3.2)
+    const uint32_t segmentSize = 100;
+    const uint32_t smallSegment = 40;
+    const uint32_t numSegments = 20;
+
+    Ptr<TcpTxBuffer> txBuf = CreateObject<TcpTxBuffer>();
+    txBuf->SetRWndCallback(MakeCallback(&TcpTxBufferTestCase::GetRWnd, this));
+    txBuf->SetHeadSequence(SequenceNumber32(1));
+    txBuf->SetSegmentSize(segmentSize);
+    txBuf->SetSackEnabled(false);
+    txBuf->SetDupAckThresh(3);
+
+    txBuf->Add(Create<Packet>(smallSegment * numSegments));
+    for (uint32_t i = 0; i < numSegments; ++i)
+    {
+        txBuf->CopyFromSequence(smallSegment, SequenceNumber32(1 + i * smallSegment));
+    }
+
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+        txBuf->AddRenoSack();
+    }
+    NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(), 300, "A dupack is not one segment size");
+    NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(), 500, "Wrong bytes in flight after 3 dupacks");
+
+    // 40 bytes acknowledged, less than a segment size: nothing is added back
+    txBuf->DiscardUpTo(SequenceNumber32(1 + smallSegment));
+    NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(), 260, "Wrong guesses after a small ACK");
+    NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(), 500, "Wrong bytes in flight after a small ACK");
+
+    // 120 bytes acknowledged: 120 removed and one segment size added back
+    txBuf->DiscardUpTo(SequenceNumber32(1 + 4 * smallSegment));
+    NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(), 240, "Wrong guesses after a larger ACK");
+    NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(), 400, "Wrong bytes in flight after a larger ACK");
+
+    // The guesses are limited to the 600 bytes sent after the head
+    for (uint32_t i = 0; i < 10; ++i)
+    {
+        txBuf->AddRenoSack();
+    }
+    NS_TEST_ASSERT_MSG_EQ(txBuf->GetRenoSacked(), 600, "Guesses not limited");
+    NS_TEST_ASSERT_MSG_EQ(txBuf->BytesInFlight(), smallSegment, "The head is not in flight");
 }
 
 void

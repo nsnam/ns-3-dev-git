@@ -23,6 +23,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (sixlowpan) Added `SixLowPanAdaptiveFlooding`, a mesh-under forwarding policy that adapts the re-broadcast rate to the observed network activity using the Trickle algorithm (RFC 6206), with per-packet forwarding deadlines and redundancy-based discarding.
 * (zigbee) Added support for `ZigbeeZdo::IeeeAddrRequest` which allows obtaining remote nodes network address (16 bit address) using their IEEE address (64 bit address) as a reference.
 * (antenna) `PhasedArrayModel::InvalidateChannels()` is now public, so that a new channel model can generate the channels of antennas used by another channel model.
+* (tcp) Added `TcpTxBuffer::GetRenoSacked()`, which returns the bytes presumed delivered on behalf of duplicate ACKs when SACK is disabled.
 * (wifi) Added a new `PcapConfiguration` which can be set using new method **ConfigPcapOptions** of `WifiHelper`.
 * (visualizer) Added `visualizer.enable_flow_monitor()` to plot FlowMonitor statistics; `PyViz::ConnectTrace()`, which connects one of the generic handlers `Tx`, `Rx` and `Drop` to a Config path; and `PyViz::RecordTx()`, `RecordRx()` and `RecordDrop()`.
 * (visualizer) Added `visualizer.set_speed()` and `visualizer.skip_to()`, and the `PyVizSpeed` and `PyVizStartTime` global values (`--PyVizSpeed`, `--PyVizStartTime`), to set the initial playback speed and skip the start of a simulation.
@@ -62,6 +63,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) Main PHY of an EMLSR client is not requested to switch to an auxiliary link if the aux PHY is not in IDLE state or it is receiving the PHY header of a PPDU
 * (wifi) AP MLDs start the EMLSR transition delay based on whether the medium was idle after the failed frame and on the outcome of PIFS recovery
 * (wifi) A PHY configured with a reduced maximum modulation class can detect higher-modulation PPDUs of its configured Wi-Fi standard and decode their supported header fields. At the first unsupported field, it reports `DETECTED_UNSUPPORTED_MODULATION` via `PhyRxPpduDrop` and via `PhyRxDrop` for an addressed PSDU. It also fires `PhyRxPayloadBegin` with zero payload duration and keeps CCA busy through the end of the PPDU. `WifiPhy::SetMaxModulationClassSupported()` caps the requested class at the maximum for the configured Wi-Fi standard.
+* (tcp) When SACK is disabled, `TcpTxBuffer::GetSacked()` no longer includes the segments guessed from duplicate ACKs (they are reported by `TcpTxBuffer::GetRenoSacked()`), so `TcpRecoveryOps::EnterRecovery()` is passed zero SACKed bytes. Each duplicate ACK removes one segment size from the bytes in flight, as in RFC 5681, instead of the size of one of the segments sent; the bytes in flight therefore differ from previous releases for senders whose segments are smaller than the segment size.
 
 ## Changes from ns-3.48 to ns-3.49
 
