@@ -201,6 +201,17 @@ class Ipv6AddressHelper
      */
     void AllowDuplicates(bool allow = true);
 
+    /**
+     * @brief Check whether an address has been allocated by an Ipv6AddressHelper
+     *
+     * The record of allocated addresses is shared by all the Ipv6AddressHelper
+     * instances of the simulation and is cleared by Simulator::Destroy().
+     *
+     * @param address The address to check
+     * @returns true if the address has been allocated
+     */
+    static bool IsAddressAllocated(Ipv6Address address);
+
   private:
     Ipv6Address m_network; //!< network address
     Ipv6Prefix m_prefix;   //!< prefix length

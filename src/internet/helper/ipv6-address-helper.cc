@@ -518,4 +518,10 @@ Ipv6AddressHelper::AllowDuplicates(bool allow)
     SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AllowDuplicates(allow);
 }
 
+bool
+Ipv6AddressHelper::IsAddressAllocated(Ipv6Address address)
+{
+    return SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->IsAddressAllocated(address);
+}
+
 } /* namespace ns3 */

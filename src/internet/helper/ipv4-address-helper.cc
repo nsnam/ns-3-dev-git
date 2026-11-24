@@ -382,4 +382,10 @@ Ipv4AddressHelper::AllowDuplicates(bool allow)
     SimulationSingleton<Ipv4AddressDuplicateChecker>::Get()->AllowDuplicates(allow);
 }
 
+bool
+Ipv4AddressHelper::IsAddressAllocated(Ipv4Address address)
+{
+    return SimulationSingleton<Ipv4AddressDuplicateChecker>::Get()->IsAddressAllocated(address);
+}
+
 } // namespace ns3

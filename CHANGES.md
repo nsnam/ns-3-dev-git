@@ -16,6 +16,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 
 ### New API
 
+* (internet) Added `Ipv4AddressHelper::IsAddressAllocated()` and `Ipv6AddressHelper::IsAddressAllocated()`, which tell whether an address has been allocated by an address helper of the simulation, replacing `Ipv[4,6]AddressGenerator::IsAddressAllocated()`.
 * (mesh) Added the `PreqReceived`, `PrepReceived` and `PerrReceived` trace sources to `dot11s::HwmpProtocol`, fired when a PREQ, PREP or PERR element is received from a neighbor, and `flame::FlameProtocol::GetRoutingTable()`.
 * (sixlowpan) Added `SixLowPanAdaptiveFlooding`, a mesh-under forwarding policy that adapts the re-broadcast rate to the observed network activity using the Trickle algorithm (RFC 6206), with per-packet forwarding deadlines and redundancy-based discarding.
 * (zigbee) Added support for `ZigbeeZdo::IeeeAddrRequest` which allows obtaining remote nodes network address (16 bit address) using their IEEE address (64 bit address) as a reference.

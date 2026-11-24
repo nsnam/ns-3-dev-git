@@ -260,6 +260,70 @@ IpAddressHelperTestCasev4::DoTeardown()
 /**
  * @ingroup internet-test
  *
+ * @brief IPv4 allocated address query Test
+ *
+ * Checks that unassigned addresses are not found, that addresses assigned by two helpers are
+ * found, and that Simulator::Destroy() clears the record.
+ */
+class AllocatedAddressQueryTestCase : public TestCase
+{
+  public:
+    AllocatedAddressQueryTestCase();
+
+  private:
+    void DoRun() override;
+    void DoTeardown() override;
+};
+
+AllocatedAddressQueryTestCase::AllocatedAddressQueryTestCase()
+    : TestCase("Make sure the allocated addresses can be queried")
+{
+}
+
+void
+AllocatedAddressQueryTestCase::DoRun()
+{
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::IsAddressAllocated("10.1.1.1"),
+                          false,
+                          "No address allocated yet");
+
+    Ipv4AddressHelper h("10.1.1.0", "255.255.255.0");
+    h.NewAddress(); // 10.1.1.1
+    h.NewAddress(); // 10.1.1.2
+
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::IsAddressAllocated("10.1.1.1"),
+                          true,
+                          "10.1.1.1 allocated");
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::IsAddressAllocated("10.1.1.2"),
+                          true,
+                          "10.1.1.2 allocated");
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::IsAddressAllocated("10.1.1.3"),
+                          false,
+                          "10.1.1.3 not allocated");
+
+    // The record is shared by all the helpers
+    Ipv4AddressHelper h2("10.2.0.0", "255.255.0.0");
+    h2.NewAddress(); // 10.2.0.1
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::IsAddressAllocated("10.2.0.1"),
+                          true,
+                          "10.2.0.1 allocated by a second helper");
+
+    // The record is cleared by Simulator::Destroy()
+    Simulator::Destroy();
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::IsAddressAllocated("10.1.1.1"),
+                          false,
+                          "Record cleared by Simulator::Destroy()");
+}
+
+void
+AllocatedAddressQueryTestCase::DoTeardown()
+{
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup internet-test
+ *
  * @brief IPv4 Address Helper TestSuite
  */
 class Ipv4AddressHelperTestSuite : public TestSuite
@@ -277,6 +341,7 @@ Ipv4AddressHelperTestSuite::Ipv4AddressHelperTestSuite()
     AddTestCase(new AddressAllocatorHelperTestCase(), TestCase::Duration::QUICK);
     AddTestCase(new ResetAllocatorHelperTestCase(), TestCase::Duration::QUICK);
     AddTestCase(new IpAddressHelperTestCasev4(), TestCase::Duration::QUICK);
+    AddTestCase(new AllocatedAddressQueryTestCase(), TestCase::Duration::QUICK);
 }
 
 static Ipv4AddressHelperTestSuite

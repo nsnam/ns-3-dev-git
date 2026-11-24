@@ -158,6 +158,70 @@ IpAddressHelperTestCasev6::DoTeardown()
 /**
  * @ingroup internet-test
  *
+ * @brief IPv6 allocated address query Test
+ *
+ * Checks that unassigned addresses are not found, that addresses assigned by two helpers are
+ * found, and that Simulator::Destroy() clears the record.
+ */
+class Ipv6AllocatedAddressQueryTestCase : public TestCase
+{
+  public:
+    Ipv6AllocatedAddressQueryTestCase();
+
+  private:
+    void DoRun() override;
+    void DoTeardown() override;
+};
+
+Ipv6AllocatedAddressQueryTestCase::Ipv6AllocatedAddressQueryTestCase()
+    : TestCase("Make sure the allocated IPv6 addresses can be queried")
+{
+}
+
+void
+Ipv6AllocatedAddressQueryTestCase::DoRun()
+{
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::IsAddressAllocated("2001:db8:1::1"),
+                          false,
+                          "No address allocated yet");
+
+    Ipv6AddressHelper h(Ipv6Address("2001:db8:1::"), Ipv6Prefix(64));
+    h.NewAddress(); // 2001:db8:1::1
+    h.NewAddress(); // 2001:db8:1::2
+
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::IsAddressAllocated("2001:db8:1::1"),
+                          true,
+                          "2001:db8:1::1 allocated");
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::IsAddressAllocated("2001:db8:1::2"),
+                          true,
+                          "2001:db8:1::2 allocated");
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::IsAddressAllocated("2001:db8:1::3"),
+                          false,
+                          "2001:db8:1::3 not allocated");
+
+    // The record is shared by all the helpers
+    Ipv6AddressHelper h2(Ipv6Address("2001:db8:2::"), Ipv6Prefix(64));
+    h2.NewAddress(); // 2001:db8:2::1
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::IsAddressAllocated("2001:db8:2::1"),
+                          true,
+                          "2001:db8:2::1 allocated by a second helper");
+
+    // The record is cleared by Simulator::Destroy()
+    Simulator::Destroy();
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::IsAddressAllocated("2001:db8:1::1"),
+                          false,
+                          "Record cleared by Simulator::Destroy()");
+}
+
+void
+Ipv6AllocatedAddressQueryTestCase::DoTeardown()
+{
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup internet-test
+ *
  * @brief IPv6 AddressHelper TestSuite
  */
 class Ipv6AddressHelperTestSuite : public TestSuite
@@ -170,6 +234,7 @@ Ipv6AddressHelperTestSuite::Ipv6AddressHelperTestSuite()
     : TestSuite("ipv6-address-helper", Type::UNIT)
 {
     AddTestCase(new IpAddressHelperTestCasev6, TestCase::Duration::QUICK);
+    AddTestCase(new Ipv6AllocatedAddressQueryTestCase, TestCase::Duration::QUICK);
 }
 
 static Ipv6AddressHelperTestSuite

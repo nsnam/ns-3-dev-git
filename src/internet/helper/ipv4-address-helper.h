@@ -173,6 +173,17 @@ class Ipv4AddressHelper
      */
     void AllowDuplicates(bool allow = true);
 
+    /**
+     * @brief Check whether an address has been allocated by an Ipv4AddressHelper
+     *
+     * The record of allocated addresses is shared by all the Ipv4AddressHelper
+     * instances of the simulation and is cleared by Simulator::Destroy().
+     *
+     * @param address The address to check (must not be 0.0.0.0)
+     * @returns true if the address has been allocated
+     */
+    static bool IsAddressAllocated(Ipv4Address address);
+
   private:
     /**
      * @brief Returns the number of address bits (hostpart) for a given netmask
