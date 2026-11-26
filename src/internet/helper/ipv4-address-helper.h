@@ -29,8 +29,12 @@ namespace ns3
  * global problem.  Ipv4AddressHelper is a simple class to make simple problems
  * easy to handle.
  *
- * We do call into the global address generator to make sure that there are
- * no duplicate addresses generated.
+ * This class checks also that there are no duplicated addresses.
+ * If for any reason duplicated addresses are necessary, it is possible to
+ * silence the checks by using ``AllowDuplicates``.
+ *
+ * Note that NAT and private addresses (e.g., 192.168.0.0/16) are not supported,
+ * and the private address space is considered global.
  *
  * @see Ipv4AddressGenerator
  */
@@ -168,10 +172,22 @@ class Ipv4AddressHelper
     Ipv4InterfaceContainer Assign(const NetDeviceContainer& c);
 
     /**
+     * @brief Register an address for duplicate detection.
+     *
+     * Registration uses the same simulation-wide checker as NewAddress().
+     *
+     * @param address The address to register.
+     * @return True if the address was new, or false if it was already registered
+     * and duplicates are allowed.
+     * @see AllowDuplicates
+     */
+    static bool AddAllocated(const Ipv4Address& address);
+
+    /**
      * @brief Used to turn off fatal errors and assertions, for testing or special cases
      * @param allow allow duplicates
      */
-    void AllowDuplicates(bool allow = true);
+    static void AllowDuplicates(bool allow = true);
 
     /**
      * @brief Check whether an address has been allocated by an Ipv4AddressHelper
@@ -182,7 +198,7 @@ class Ipv4AddressHelper
      * @param address The address to check (must not be 0.0.0.0)
      * @returns true if the address has been allocated
      */
-    static bool IsAddressAllocated(Ipv4Address address);
+    static bool IsAddressAllocated(const Ipv4Address& address);
 
   private:
     /**

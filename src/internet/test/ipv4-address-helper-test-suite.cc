@@ -112,6 +112,41 @@ AddressAllocatorHelperTestCase::DoRun()
     NS_TEST_EXPECT_MSG_EQ(address, Ipv4Address("0.0.1.3"), "204");
     address = h.NewAddress();
     NS_TEST_EXPECT_MSG_EQ(address, Ipv4Address("0.0.1.4"), "205");
+
+    auto allocate = [&](const char* base, const char* expected) {
+        h.SetBase("10.0.0.0", "255.255.255.0", base);
+        NS_TEST_EXPECT_MSG_EQ(h.NewAddress(),
+                              Ipv4Address(expected),
+                              "Unexpected address allocated");
+    };
+    allocate("0.0.0.1", "10.0.0.1");
+    allocate("0.0.0.5", "10.0.0.5");
+    allocate("0.0.0.3", "10.0.0.3");
+    allocate("0.0.0.2", "10.0.0.2");
+    allocate("0.0.0.4", "10.0.0.4");
+    allocate("0.0.0.6", "10.0.0.6");
+    allocate("0.0.0.10", "10.0.0.10");
+    allocate("0.0.0.9", "10.0.0.9");
+
+    h.SetBase("10.2.0.0", "255.255.255.0");
+    Ipv4Address generated = h.NewAddress();
+    Ipv4AddressHelper::AllowDuplicates(true);
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::AddAllocated(generated),
+                          false,
+                          "Generated address was not registered");
+
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::AddAllocated("10.2.1.1"),
+                          true,
+                          "New address was not registered");
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::AddAllocated("10.2.1.3"),
+                          true,
+                          "New address was not registered");
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::AddAllocated("10.2.1.5"),
+                          true,
+                          "New address was not registered");
+    NS_TEST_EXPECT_MSG_EQ(Ipv4AddressHelper::AddAllocated("10.2.1.5"),
+                          false,
+                          "Duplicate address was not detected");
 }
 
 /**
@@ -247,7 +282,7 @@ IpAddressHelperTestCasev4::DoRun()
 
     // Uncomment below, and 192.168.4.1 will crash since it was allocated above
     // if we allow duplicates, it won't crash.
-    ip2.AllowDuplicates(true);
+    Ipv4AddressHelper::AllowDuplicates(true);
     ipAddr1 = ip2.NewAddress(); // 4.1
 }
 

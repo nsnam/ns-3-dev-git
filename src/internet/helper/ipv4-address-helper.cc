@@ -19,6 +19,10 @@
 #include "ns3/traffic-control-helper.h"
 #include "ns3/traffic-control-layer.h"
 
+#include <iterator>
+#include <map>
+#include <utility>
+
 namespace ns3
 {
 
@@ -47,7 +51,7 @@ class Ipv4AddressDuplicateChecker
      * @param addr The Ipv4Address to be added to the list of Ipv4 entries
      * @returns true on success
      */
-    bool AddAllocated(const Ipv4Address addr);
+    bool AddAllocated(const Ipv4Address& addr);
 
     /**
      * @brief Check the Ipv4Address allocation in the list of IPv4 entries
@@ -55,7 +59,7 @@ class Ipv4AddressDuplicateChecker
      * @param addr The Ipv4Address to be checked in the list of Ipv4 entries
      * @returns true if the address is already allocated
      */
-    bool IsAddressAllocated(const Ipv4Address addr);
+    bool IsAddressAllocated(const Ipv4Address& addr);
 
     /**
      * @brief Used to turn off fatal errors and assertions, for testing or special cases
@@ -64,22 +68,12 @@ class Ipv4AddressDuplicateChecker
     void AllowDuplicates(bool allow = true);
 
   private:
-    /**
-     * @brief This class holds the allocated addresses
-     */
-    class Entry
-    {
-      public:
-        uint32_t addrLow;  //!< the lowest allocated address
-        uint32_t addrHigh; //!< the highest allocated address
-    };
-
-    std::list<Entry> m_entries;    //!< contained of allocated addresses
-    bool m_allowDuplicates{false}; //!< allow duplicates (if true)
+    std::map<uint32_t, uint32_t> m_entries; //!< allocated ranges, keyed by their lowest address
+    bool m_allowDuplicates{false};          //!< allow duplicates (if true)
 };
 
 bool
-Ipv4AddressDuplicateChecker::AddAllocated(const Ipv4Address address)
+Ipv4AddressDuplicateChecker::AddAllocated(const Ipv4Address& address)
 {
     NS_LOG_FUNCTION(this << address);
 
@@ -89,91 +83,54 @@ Ipv4AddressDuplicateChecker::AddAllocated(const Ipv4Address address)
         addr,
         "Ipv4AddressDuplicateChecker::Add(): Allocating the broadcast address is not a good idea");
 
-    std::list<Entry>::iterator i;
+    auto next = m_entries.lower_bound(addr);
+    auto previous = next == m_entries.begin() ? m_entries.end() : std::prev(next);
 
-    for (i = m_entries.begin(); i != m_entries.end(); ++i)
+    if ((next != m_entries.end() && next->first == addr) ||
+        (previous != m_entries.end() && addr <= previous->second))
     {
-        NS_LOG_LOGIC("examine entry: " << Ipv4Address((*i).addrLow) << " to "
-                                       << Ipv4Address((*i).addrHigh));
-        //
-        // First things first.  Is there an address collision -- that is, does the
-        // new address fall in a previously allocated block of addresses.
-        //
-        if (addr >= (*i).addrLow && addr <= (*i).addrHigh)
+        NS_LOG_LOGIC(
+            "Ipv4AddressDuplicateChecker::Add(): Address Collision: " << Ipv4Address(addr));
+        if (!m_allowDuplicates)
         {
-            NS_LOG_LOGIC(
+            NS_FATAL_ERROR(
                 "Ipv4AddressDuplicateChecker::Add(): Address Collision: " << Ipv4Address(addr));
-            if (!m_allowDuplicates)
-            {
-                NS_FATAL_ERROR(
-                    "Ipv4AddressDuplicateChecker::Add(): Address Collision: " << Ipv4Address(addr));
-            }
-            return false;
         }
-        //
-        // If the new address is less than the lowest address in the current block,
-        // and can't be merged into to the current block, then insert it as a new
-        // block before the current block.
-        //
-        if (addr < (*i).addrLow - 1)
-        {
-            break;
-        }
-        //
-        // If the new address fits at the end of the block, look ahead to the next
-        // block and make sure it's not a collision there.  If we won't overlap, then
-        // just extend the current block by one address.  We expect that completely
-        // filled network ranges will be a fairly rare occurrence, so we don't worry
-        // about collapsing address range blocks.
-        //
-        if (addr == (*i).addrHigh + 1)
-        {
-            auto j = i;
-            ++j;
-
-            if (j != m_entries.end())
-            {
-                if (addr == (*j).addrLow)
-                {
-                    NS_LOG_LOGIC("Ipv4AddressDuplicateChecker::Add(): "
-                                 "Address Collision: "
-                                 << Ipv4Address(addr));
-                    if (!m_allowDuplicates)
-                    {
-                        NS_FATAL_ERROR("Ipv4AddressDuplicateChecker::Add(): Address Collision: "
-                                       << Ipv4Address(addr));
-                    }
-                    return false;
-                }
-            }
-
-            NS_LOG_LOGIC("New addrHigh = " << Ipv4Address(addr));
-            (*i).addrHigh = addr;
-            return true;
-        }
-        //
-        // If we get here, we know that the next lower block of addresses couldn't
-        // have been extended to include this new address since the code immediately
-        // above would have been executed and that next lower block extended upward.
-        // So we know it's safe to extend the current block down to include the new
-        // address.
-        //
-        if (addr == (*i).addrLow - 1)
-        {
-            NS_LOG_LOGIC("New addrLow = " << Ipv4Address(addr));
-            (*i).addrLow = addr;
-            return true;
-        }
+        return false;
     }
 
-    Entry entry;
-    entry.addrLow = entry.addrHigh = addr;
-    m_entries.insert(i, entry);
+    bool appendToPrevious = previous != m_entries.end() && addr == previous->second + 1;
+    bool prependToNext = next != m_entries.end() && next->first == addr + 1;
+
+    if (appendToPrevious && prependToNext)
+    {
+        // the address fills the gap between two blocks, merge them
+        previous->second = next->second;
+        m_entries.erase(next);
+    }
+    else if (appendToPrevious)
+    {
+        // add the address at the end of an existing block
+        previous->second = addr;
+    }
+    else if (prependToNext)
+    {
+        // add the address at the start of an existing block
+        auto hint = std::next(next);
+        auto node = m_entries.extract(next);
+        node.key() = addr;
+        m_entries.insert(hint, std::move(node));
+    }
+    else
+    {
+        // the address does not belong to any existing block
+        m_entries.emplace_hint(next, addr, addr);
+    }
     return true;
 }
 
 bool
-Ipv4AddressDuplicateChecker::IsAddressAllocated(const Ipv4Address address)
+Ipv4AddressDuplicateChecker::IsAddressAllocated(const Ipv4Address& address)
 {
     NS_LOG_FUNCTION(this << address);
 
@@ -183,16 +140,13 @@ Ipv4AddressDuplicateChecker::IsAddressAllocated(const Ipv4Address address)
                         "Ipv4AddressDuplicateChecker::IsAddressAllocated(): Don't check for the "
                         "broadcast address...");
 
-    for (auto i = m_entries.begin(); i != m_entries.end(); ++i)
+    auto next = m_entries.upper_bound(addr);
+    if (next != m_entries.begin() && std::prev(next)->second >= addr)
     {
-        NS_LOG_LOGIC("examine entry: " << Ipv4Address((*i).addrLow) << " to "
-                                       << Ipv4Address((*i).addrHigh));
-        if (addr >= (*i).addrLow && addr <= (*i).addrHigh)
-        {
-            NS_LOG_LOGIC("Ipv4AddressDuplicateChecker::IsAddressAllocated(): Address Collision: "
-                         << Ipv4Address(addr));
-            return true;
-        }
+        NS_LOG_LOGIC(
+            "Ipv4AddressDuplicateChecker::IsAddressAllocated(): Address is already allocated: "
+            << Ipv4Address(addr));
+        return true;
     }
     return false;
 }
@@ -251,9 +205,10 @@ Ipv4AddressHelper::SetBase(const Ipv4Address network,
     // the maximum allowed address is with respect to the current mask.
     //
     m_shift = NumAddressBits(m_mask);
-    m_max = (1 << m_shift) - 2;
 
-    NS_ASSERT_MSG(m_shift <= 32, "Ipv4AddressHelper::SetBase(): Unreasonable address length");
+    NS_ASSERT_MSG(m_shift > 0 && m_shift < 32,
+                  "Ipv4AddressHelper::SetBase(): Unsupported IPv4 mask");
+    m_max = (1u << m_shift) - 2;
 
     //
     // Shift the network down into the normalized position.
@@ -362,18 +317,14 @@ uint32_t
 Ipv4AddressHelper::NumAddressBits(uint32_t maskbits) const
 {
     NS_LOG_FUNCTION_NOARGS();
-    for (uint32_t i = 0; i < N_BITS; ++i)
-    {
-        if (maskbits & 1)
-        {
-            NS_LOG_LOGIC("NumAddressBits -> " << i);
-            return i;
-        }
-        maskbits >>= 1;
-    }
 
-    NS_ASSERT_MSG(false, "Ipv4AddressHelper::NumAddressBits(): Bad Mask");
-    return 0;
+    const uint32_t result = std::countr_zero(maskbits);
+    NS_ASSERT_MSG(maskbits != 0 && (result + std::countl_one(maskbits)) == N_BITS,
+                  "Ipv4AddressHelper::NumAddressBits(): Bad Mask");
+
+    NS_LOG_LOGIC("NumAddressBits -> " << result);
+
+    return result;
 }
 
 void
@@ -383,9 +334,15 @@ Ipv4AddressHelper::AllowDuplicates(bool allow)
 }
 
 bool
-Ipv4AddressHelper::IsAddressAllocated(Ipv4Address address)
+Ipv4AddressHelper::IsAddressAllocated(const Ipv4Address& address)
 {
     return SimulationSingleton<Ipv4AddressDuplicateChecker>::Get()->IsAddressAllocated(address);
+}
+
+bool
+Ipv4AddressHelper::AddAllocated(const Ipv4Address& address)
+{
+    return SimulationSingleton<Ipv4AddressDuplicateChecker>::Get()->AddAllocated(address);
 }
 
 } // namespace ns3

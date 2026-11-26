@@ -15,8 +15,6 @@
 #include "ns3/ipv6-address.h"
 #include "ns3/net-device-container.h"
 
-#include <vector>
-
 namespace ns3
 {
 
@@ -63,11 +61,6 @@ namespace ns3
  * If this method is called, the addressed returned will include a
  * modified EUI-64-format identifier created from the MAC address as
  * specified in \RFC{4291}.
- *
- * BEWARE: the underlying implementation acts as a Singleton.
- * In other terms, two different instances of Ipv6AddressHelper will
- * pick IPv6 numbers from the same pool. Changing the network in one of them
- * will also change the network in the other instances.
  */
 class Ipv6AddressHelper
 {
@@ -196,10 +189,22 @@ class Ipv6AddressHelper
     Ipv6InterfaceContainer AssignWithoutOnLink(const NetDeviceContainer& c);
 
     /**
+     * @brief Register an address for duplicate detection.
+     *
+     * Registration uses the same simulation-wide checker as NewAddress().
+     *
+     * @param address The address to register.
+     * @return True if the address was new, or false if it was already registered
+     * and duplicates are allowed.
+     * @see AllowDuplicates
+     */
+    static bool AddAllocated(const Ipv6Address& address);
+
+    /**
      * @brief Used to turn off fatal errors and assertions, for testing or special cases
      * @param allow allow duplicates
      */
-    void AllowDuplicates(bool allow = true);
+    static void AllowDuplicates(bool allow = true);
 
     /**
      * @brief Check whether an address has been allocated by an Ipv6AddressHelper
@@ -210,7 +215,7 @@ class Ipv6AddressHelper
      * @param address The address to check
      * @returns true if the address has been allocated
      */
-    static bool IsAddressAllocated(Ipv6Address address);
+    static bool IsAddressAllocated(const Ipv6Address& address);
 
   private:
     Ipv6Address m_network; //!< network address

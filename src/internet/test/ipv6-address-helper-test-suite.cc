@@ -53,9 +53,7 @@ IpAddressHelperTestCasev6::DoRun()
     NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db8::2"), "Ipv6AddressHelper failure");
     ip1.NewNetwork();
     ipAddr1 = ip1.NewAddress();
-    NS_TEST_ASSERT_MSG_EQ(ipAddr1,
-                          Ipv6Address("2001:db8:0:1:0:0:0:1"),
-                          "Ipv6AddressHelper failure");
+    NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db9::1"), "Ipv6AddressHelper failure");
 
     // Reset
     ip1.SetBase(Ipv6Address("2001:db81::"), Ipv6Prefix(32), Ipv6Address("::1"));
@@ -100,6 +98,25 @@ IpAddressHelperTestCasev6::DoRun()
     NS_TEST_ASSERT_MSG_EQ(ipAddr1,
                           Ipv6Address("2001:f00d:cafe:0100::1"),
                           "Ipv6AddressHelper failure");
+
+    auto allocate = [&](const char* base, const char* expected) {
+        ip1.SetBase(Ipv6Address("2001:db8:1234::"), Ipv6Prefix(64), Ipv6Address(base));
+        NS_TEST_EXPECT_MSG_EQ(ip1.NewAddress(),
+                              Ipv6Address(expected),
+                              "Unexpected address allocated");
+    };
+    allocate("::100", "2001:db8:1234::100");
+    allocate("::150", "2001:db8:1234::150");
+    allocate("::120", "2001:db8:1234::120");
+    allocate("::ff", "2001:db8:1234::ff");
+    allocate("::101", "2001:db8:1234::101");
+    allocate("::102", "2001:db8:1234::102");
+
+    ip1.SetBase(Ipv6Address("::"), Ipv6Prefix(uint8_t{0}), Ipv6Address("::1"));
+    ip1.NewNetwork();
+    NS_TEST_EXPECT_MSG_EQ(ip1.NewAddress(),
+                          Ipv6Address("0:0:0:1::1"),
+                          "A zero-length prefix should use the /64 subnet boundary");
 
     // Test container assignment
     NodeContainer n;
@@ -147,6 +164,25 @@ IpAddressHelperTestCasev6::DoRun()
     NS_TEST_ASSERT_MSG_EQ(ic.GetAddress(1, 1),
                           Ipv6Address("2001:00aa:0000:0000:0200:00ff:fe00:0002"),
                           "Ipv6AddressHelper failure");
+
+    Ipv6Address generated = ip1.NewAddress();
+    Ipv6AddressHelper::AllowDuplicates(true);
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::AddAllocated(generated),
+                          false,
+                          "Generated address was not registered");
+
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::AddAllocated("2001:db8:5678::1"),
+                          true,
+                          "New address was not registered");
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::AddAllocated("2001:db8:5678::3"),
+                          true,
+                          "New address was not registered");
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::AddAllocated("2001:db8:5678::5"),
+                          true,
+                          "New address was not registered");
+    NS_TEST_EXPECT_MSG_EQ(Ipv6AddressHelper::AddAllocated("2001:db8:5678::5"),
+                          false,
+                          "Duplicate address was not detected");
 }
 
 void

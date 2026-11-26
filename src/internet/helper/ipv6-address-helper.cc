@@ -23,6 +23,10 @@
 #include "ns3/traffic-control-helper.h"
 #include "ns3/traffic-control-layer.h"
 
+#include <iterator>
+#include <map>
+#include <utility>
+
 namespace ns3
 {
 
@@ -43,23 +47,23 @@ class Ipv6AddressDuplicateChecker
 {
   public:
     /**
-     * @brief Add the Ipv4Address to the list of IPv4 entries
+     * @brief Add the IPv6 address to the allocated ranges
      *
      * Typically, this is used by external address allocators that want
      * to make use of this class's ability to track duplicates.
      *
-     * @param addr The Ipv4Address to be added to the list of Ipv4 entries
+     * @param addr The IPv6 address to be added
      * @returns true on success
      */
-    bool AddAllocated(const Ipv6Address addr);
+    bool AddAllocated(const Ipv6Address& addr);
 
     /**
-     * @brief Check the Ipv4Address allocation in the list of IPv4 entries
+     * @brief Check whether an IPv6 address is allocated
      *
-     * @param addr The Ipv4Address to be checked in the list of Ipv4 entries
+     * @param addr The IPv6 address to be checked
      * @returns true if the address is already allocated
      */
-    bool IsAddressAllocated(const Ipv6Address addr);
+    bool IsAddressAllocated(const Ipv6Address& addr);
 
     /**
      * @brief Used to turn off fatal errors and assertions, for testing or special cases
@@ -68,159 +72,84 @@ class Ipv6AddressDuplicateChecker
     void AllowDuplicates(bool allow = true);
 
   private:
-    /**
-     * @brief This class holds the allocated addresses
-     */
-    class Entry
-    {
-      public:
-        uint8_t addrLow[16];  //!< the lowest allocated address
-        uint8_t addrHigh[16]; //!< the highest allocated address
-    };
-
-    std::list<Entry> m_entries;    //!< contained of allocated addresses
-    bool m_allowDuplicates{false}; //!< allow duplicates (if true)
+    std::map<Ipv6Address, Ipv6Address> m_entries; //!< allocated ranges, keyed by lowest address
+    bool m_allowDuplicates{false};                //!< allow duplicates (if true)
 };
 
 bool
-Ipv6AddressDuplicateChecker::AddAllocated(const Ipv6Address address)
+Ipv6AddressDuplicateChecker::AddAllocated(const Ipv6Address& address)
 {
     NS_LOG_FUNCTION(this << address);
 
-    uint8_t addr[16];
-    address.GetBytes(addr);
+    auto areAdjacent = [](Ipv6Address lower, Ipv6Address higher) {
+        uint8_t bytes[16];
+        lower.GetBytes(bytes);
+        for (int i = 15; i >= 0; --i)
+        {
+            if (++bytes[i] != 0)
+            {
+                return Ipv6Address(bytes) == higher;
+            }
+        }
+        return false;
+    };
 
-    std::list<Entry>::iterator i;
+    auto next = m_entries.lower_bound(address);
+    auto previous = next == m_entries.begin() ? m_entries.end() : std::prev(next);
 
-    for (i = m_entries.begin(); i != m_entries.end(); ++i)
+    if ((next != m_entries.end() && next->first == address) ||
+        (previous != m_entries.end() && address <= previous->second))
     {
-        NS_LOG_LOGIC("examine entry: " << Ipv6Address((*i).addrLow) << " to "
-                                       << Ipv6Address((*i).addrHigh));
-        //
-        // First things first.  Is there an address collision -- that is, does the
-        // new address fall in a previously allocated block of addresses.
-        //
-        if (!(Ipv6Address(addr) < Ipv6Address((*i).addrLow)) &&
-            ((Ipv6Address(addr) < Ipv6Address((*i).addrHigh)) ||
-             (Ipv6Address(addr) == Ipv6Address((*i).addrHigh))))
+        NS_LOG_LOGIC("Ipv6AddressDuplicateChecker::Add(): Address Collision: " << address);
+        if (!m_allowDuplicates)
         {
-            NS_LOG_LOGIC(
-                "Ipv6AddressDuplicateChecker::Add(): Address Collision: " << Ipv6Address(addr));
-            if (!m_allowDuplicates)
-            {
-                NS_FATAL_ERROR(
-                    "Ipv6AddressDuplicateChecker::Add(): Address Collision: " << Ipv6Address(addr));
-            }
-            return false;
+            NS_FATAL_ERROR("Ipv6AddressDuplicateChecker::Add(): Address Collision: " << address);
         }
-        //
-        // If the new address is less than the lowest address in the current
-        // block and can't be merged into to the current block, then insert it
-        // as a new block before the current block.
-        //
-        uint8_t taddr[16];
-        for (uint32_t j = 0; j < 16; j++)
-        {
-            taddr[j] = (*i).addrLow[j];
-        }
-        taddr[15] -= 1;
-        if (Ipv6Address(addr) < Ipv6Address(taddr))
-        {
-            break;
-        }
-        //
-        // If the new address fits at the end of the block, look ahead to the next
-        // block and make sure it's not a collision there.  If we won't overlap,
-        // then just extend the current block by one address.  We expect that
-        // completely filled network ranges will be a fairly rare occurrence,
-        // so we don't worry about collapsing address range blocks.
-        //
-        for (uint32_t j = 0; j < 16; j++)
-        {
-            taddr[j] = (*i).addrLow[j];
-        }
-        taddr[15] += 1;
-        if (Ipv6Address(addr) == Ipv6Address(taddr))
-        {
-            auto j = i;
-            ++j;
-
-            if (j != m_entries.end())
-            {
-                if (Ipv6Address(addr) == Ipv6Address((*j).addrLow))
-                {
-                    NS_LOG_LOGIC("Ipv6AddressDuplicateChecker::Add(): "
-                                 "Address Collision: "
-                                 << Ipv6Address(addr));
-                    if (!m_allowDuplicates)
-                    {
-                        NS_FATAL_ERROR("Ipv6AddressDuplicateChecker::Add(): Address Collision: "
-                                       << Ipv6Address(addr));
-                    }
-                    return false;
-                }
-            }
-
-            NS_LOG_LOGIC("New addrHigh = " << Ipv6Address(addr));
-            for (uint32_t j = 0; j < 16; j++)
-            {
-                (*i).addrHigh[j] = addr[j];
-            }
-            return true;
-        }
-        //
-        // If we get here, we know that the next lower block of addresses
-        // couldn't have been extended to include this new address since the
-        // code immediately above would have been executed and that next lower
-        // block extended upward.  So we know it's safe to extend the current
-        // block down to include the new address.
-        //
-        for (uint32_t j = 0; j < 16; j++)
-        {
-            taddr[j] = (*i).addrLow[j];
-        }
-        taddr[15] -= 1;
-        if (Ipv6Address(addr) == Ipv6Address(taddr))
-        {
-            NS_LOG_LOGIC("New addrLow = " << Ipv6Address(addr));
-            for (uint32_t j = 0; j < 16; j++)
-            {
-                (*i).addrLow[j] = addr[j];
-            }
-            return true;
-        }
+        return false;
     }
 
-    Entry entry;
-    for (uint32_t j = 0; j < 16; j++)
+    bool appendToPrevious = previous != m_entries.end() && areAdjacent(previous->second, address);
+    bool prependToNext = next != m_entries.end() && areAdjacent(address, next->first);
+
+    if (appendToPrevious && prependToNext)
     {
-        entry.addrLow[j] = entry.addrHigh[j] = addr[j];
+        // the address fills the gap between two blocks, merge them
+        previous->second = next->second;
+        m_entries.erase(next);
     }
-    m_entries.insert(i, entry);
+    else if (appendToPrevious)
+    {
+        // add the address at the end of an existing block
+        previous->second = address;
+    }
+    else if (prependToNext)
+    {
+        // add the address at the start of an existing block
+        auto hint = std::next(next);
+        auto node = m_entries.extract(next);
+        node.key() = address;
+        m_entries.insert(hint, std::move(node));
+    }
+    else
+    {
+        // the address does not belong to any existing block
+        m_entries.emplace_hint(next, address, address);
+    }
     return true;
 }
 
 bool
-Ipv6AddressDuplicateChecker::IsAddressAllocated(const Ipv6Address address)
+Ipv6AddressDuplicateChecker::IsAddressAllocated(const Ipv6Address& address)
 {
     NS_LOG_FUNCTION(this << address);
 
-    uint8_t addr[16];
-    address.GetBytes(addr);
-
-    for (auto i = m_entries.begin(); i != m_entries.end(); ++i)
+    auto next = m_entries.upper_bound(address);
+    if (next != m_entries.begin() && std::prev(next)->second >= address)
     {
-        NS_LOG_LOGIC("examine entry: " << Ipv6Address((*i).addrLow) << " to "
-                                       << Ipv6Address((*i).addrHigh));
-
-        if (!(Ipv6Address(addr) < Ipv6Address((*i).addrLow)) &&
-            ((Ipv6Address(addr) < Ipv6Address((*i).addrHigh)) ||
-             (Ipv6Address(addr) == Ipv6Address((*i).addrHigh))))
-        {
-            NS_LOG_LOGIC("Ipv6AddressDuplicateChecker::IsAddressAllocated(): Address Collision: "
-                         << Ipv6Address(addr));
-            return true;
-        }
+        NS_LOG_LOGIC(
+            "Ipv6AddressDuplicateChecker::IsAddressAllocated(): Address is already allocated: "
+            << address);
+        return true;
     }
     return false;
 }
@@ -236,7 +165,7 @@ Ipv6AddressHelper::Ipv6AddressHelper()
 {
     NS_LOG_FUNCTION(this);
     m_network = Ipv6Address("2001:db8::");
-    m_prefix = 64;
+    m_prefix = 32;
     m_address = Ipv6Address("::1");
     m_base = m_address;
 }
@@ -282,40 +211,10 @@ Ipv6Address
 Ipv6AddressHelper::NewAddress(Address addr)
 {
     NS_LOG_FUNCTION(this << addr);
-    if (Mac64Address::IsMatchingType(addr))
-    {
-        Ipv6Address address =
-            Ipv6Address::MakeAutoconfiguredAddress(Mac64Address::ConvertFrom(addr), m_network);
-        SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AddAllocated(address);
-        return address;
-    }
-    else if (Mac48Address::IsMatchingType(addr))
-    {
-        Ipv6Address address =
-            Ipv6Address::MakeAutoconfiguredAddress(Mac48Address::ConvertFrom(addr), m_network);
-        SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AddAllocated(address);
-        return address;
-    }
-    else if (Mac16Address::IsMatchingType(addr))
-    {
-        Ipv6Address address =
-            Ipv6Address::MakeAutoconfiguredAddress(Mac16Address::ConvertFrom(addr), m_network);
-        SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AddAllocated(address);
-        return address;
-    }
-    else if (Mac8Address::IsMatchingType(addr))
-    {
-        Ipv6Address address =
-            Ipv6Address::MakeAutoconfiguredAddress(Mac8Address::ConvertFrom(addr), m_network);
-        SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AddAllocated(address);
-        return address;
-    }
-    else
-    {
-        NS_FATAL_ERROR("Did not pass in a valid Mac Address (8, 16, 48 or 64 bits)");
-    }
-    /* never reached */
-    return Ipv6Address("::");
+
+    Ipv6Address address = Ipv6Address::MakeAutoconfiguredAddress(addr, m_network);
+    SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AddAllocated(address);
+    return address;
 }
 
 Ipv6Address
@@ -377,8 +276,10 @@ Ipv6AddressHelper::NewNetwork()
     uint8_t addBuf[16];
     m_network.GetBytes(netBuf);
 
-    uint8_t prefixIndex = (m_prefix.GetPrefixLength() - 1) / 8;
-    uint8_t prefixPosition = (8 - (m_prefix.GetPrefixLength() % 8)) % 8;
+    // A zero-length routing prefix uses the same subnet boundary as /64.
+    uint8_t prefixLength = m_prefix.GetPrefixLength() == 0 ? 64 : m_prefix.GetPrefixLength();
+    uint8_t prefixIndex = (prefixLength - 1) / 8;
+    uint8_t prefixPosition = (8 - (prefixLength % 8)) % 8;
 
     for (uint8_t index = 0; index < 16; index++)
     {
@@ -519,9 +420,15 @@ Ipv6AddressHelper::AllowDuplicates(bool allow)
 }
 
 bool
-Ipv6AddressHelper::IsAddressAllocated(Ipv6Address address)
+Ipv6AddressHelper::IsAddressAllocated(const Ipv6Address& address)
 {
     return SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->IsAddressAllocated(address);
+}
+
+bool
+Ipv6AddressHelper::AddAllocated(const Ipv6Address& address)
+{
+    return SimulationSingleton<Ipv6AddressDuplicateChecker>::Get()->AddAllocated(address);
 }
 
 } /* namespace ns3 */

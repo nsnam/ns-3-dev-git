@@ -313,10 +313,10 @@ IcmpTimeExceedTestCase::DoRun()
     internet.Install(n);
 
     Ipv4AddressHelper address;
-    address.SetBase("10.0.0.0", "255.255.255.255");
+    address.SetBase("10.0.0.0", "255.255.255.252");
     Ipv4InterfaceContainer i = address.Assign(devices);
 
-    address.SetBase("10.0.1.0", "255.255.255.255");
+    address.SetBase("10.0.1.0", "255.255.255.252");
     Ipv4InterfaceContainer i2 = address.Assign(devices2);
 
     Ipv4GlobalRoutingHelper::PopulateRoutingTables();
