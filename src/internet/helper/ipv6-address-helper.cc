@@ -273,40 +273,28 @@ Ipv6AddressHelper::NewNetwork()
     NS_LOG_FUNCTION(this);
 
     uint8_t netBuf[16];
-    uint8_t addBuf[16];
     m_network.GetBytes(netBuf);
 
-    // A zero-length routing prefix uses the same subnet boundary as /64.
-    uint8_t prefixLength = m_prefix.GetPrefixLength() == 0 ? 64 : m_prefix.GetPrefixLength();
-    uint8_t prefixIndex = (prefixLength - 1) / 8;
-    uint8_t prefixPosition = (8 - (prefixLength % 8)) % 8;
+    uint8_t prefixLength = m_prefix.GetPrefixLength();
+    NS_ASSERT_MSG(prefixLength <= 64,
+                  "Ipv6AddressHelper::NewNetwork(): Prefix length exceeds 64 bits");
 
-    for (uint8_t index = 0; index < 16; index++)
+    uint16_t carry = 1;
+    for (int index = 7; index >= 0 && carry != 0; --index)
     {
-        addBuf[index] = 0;
-        if (index == prefixIndex)
-        {
-            addBuf[index] = (1 << prefixPosition);
-        }
+        uint16_t sum = static_cast<uint16_t>(netBuf[index]) + carry;
+        netBuf[index] = static_cast<uint8_t>(sum);
+        carry = sum >> 8;
     }
 
-    uint16_t sum[16];
-    for (uint8_t index = 0; index < 16; index++)
-    {
-        sum[index] = static_cast<uint16_t>(netBuf[index]) + static_cast<uint16_t>(addBuf[index]);
-        netBuf[index] += addBuf[index];
-    }
+    NS_ASSERT_MSG(carry == 0, "Ipv6AddressHelper::NewNetwork(): Network rollover");
 
-    for (uint8_t index = 0; index < 15; index++)
-    {
-        if (sum[15 - index] > netBuf[15 - index])
-        {
-            sum[14 - index] = static_cast<uint16_t>(netBuf[14 - index]) + 1;
-            netBuf[14 - index] += 1;
-        }
-    }
+    Ipv6Address nextNetwork(netBuf);
+    NS_ASSERT_MSG(prefixLength == 0 || prefixLength == 64 ||
+                      nextNetwork.CombinePrefix(m_prefix) == m_network.CombinePrefix(m_prefix),
+                  "Ipv6AddressHelper::NewNetwork(): Subnet ID rollover");
 
-    m_network = Ipv6Address(netBuf);
+    m_network = nextNetwork;
     m_address = m_base;
 }
 

@@ -53,7 +53,7 @@ IpAddressHelperTestCasev6::DoRun()
     NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db8::2"), "Ipv6AddressHelper failure");
     ip1.NewNetwork();
     ipAddr1 = ip1.NewAddress();
-    NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db9::1"), "Ipv6AddressHelper failure");
+    NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db8:0:1::1"), "Ipv6AddressHelper failure");
 
     // Reset
     ip1.SetBase(Ipv6Address("2001:db81::"), Ipv6Prefix(32), Ipv6Address("::1"));
@@ -74,7 +74,7 @@ IpAddressHelperTestCasev6::DoRun()
     // Increment network
     ip1.NewNetwork();
     ipAddr1 = ip1.NewAddress();
-    NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db82::ff"), "Ipv6AddressHelper failure");
+    NS_TEST_ASSERT_MSG_EQ(ipAddr1, Ipv6Address("2001:db81:0:1::ff"), "Ipv6AddressHelper failure");
 
     // Reset
     ip1.SetBase(Ipv6Address("2001:dddd::"), Ipv6Prefix(64), Ipv6Address("::1"));
@@ -98,6 +98,12 @@ IpAddressHelperTestCasev6::DoRun()
     NS_TEST_ASSERT_MSG_EQ(ipAddr1,
                           Ipv6Address("2001:f00d:cafe:0100::1"),
                           "Ipv6AddressHelper failure");
+
+    ip1.SetBase(Ipv6Address("2001:db8:0:fffe::"), Ipv6Prefix(63), Ipv6Address("::1"));
+    ip1.NewNetwork();
+    NS_TEST_EXPECT_MSG_EQ(ip1.NewAddress(),
+                          Ipv6Address("2001:db8:0:ffff::1"),
+                          "Last subnet before rollover was not allocated");
 
     auto allocate = [&](const char* base, const char* expected) {
         ip1.SetBase(Ipv6Address("2001:db8:1234::"), Ipv6Prefix(64), Ipv6Address(base));

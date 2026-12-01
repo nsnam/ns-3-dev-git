@@ -100,9 +100,10 @@ class Ipv6AddressHelper
     /**
      * @brief Allocate a new network.
      *
-     * This method will cause the subnet prefix to increment, for future
-     * network IDs, and resets the interface ID to the previously used
-     * base.
+     * This method increments the subnet ID in the upper 64 bits and resets
+     * the interface ID to the previously used base. It asserts if the
+     * increment changes the global routing prefix. Prefix lengths 0 and 64
+     * have no subnet ID boundary, but still assert if the upper 64 bits wrap.
      */
     void NewNetwork();
 
