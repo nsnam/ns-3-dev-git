@@ -1,0 +1,26 @@
+build_lib(
+    LIBNAME roce
+    SOURCE_FILES
+        model/config/roce-config.cc
+        model/fabric/roce-port.cc
+        model/fabric/roce-switch.cc
+        model/nic/roce-nic.cc
+        model/roce-fabric.cc
+        model/sim/roce-simulator-impl.cc
+        model/workload/roce-workload.cc
+    HEADER_FILES
+        model/config/roce-config.h
+        model/fabric/roce-packet.h
+        model/fabric/roce-port.h
+        model/fabric/roce-switch.h
+        model/nic/roce-nic.h
+        model/roce-fabric.h
+        model/sim/roce-simulator-impl.h
+        model/workload/roce-workload.h
+    LIBRARIES_TO_LINK
+        ${libcore}
+    TEST_SOURCES
+        test/roce-config-test-suite.cc
+        test/roce-model-test-suite.cc
+        test/roce-simulator-test-suite.cc
+)
