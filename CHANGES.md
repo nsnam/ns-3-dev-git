@@ -97,6 +97,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (dsdv) On nodes with more than one DSDV interface, the per-interface update sends and the default source address of `LoopbackRoute()` now follow NetDevice index order instead of socket heap address, so results no longer depend on heap layout.
 * (internet) On nodes with more than one RIP or RIPng interface, route requests and updates are now sent on the interfaces in interface index order instead of socket heap address order, and the socket used to answer a request on an interface with several addresses no longer depends on heap layout.
 * (internet) RIP and RIPng now abort, in all build profiles, if they cannot bind a socket to an address of an interface. Previously this was only checked by an assert at initialization, and not checked when an interface came up.
+* (olsr) On nodes with more than one OLSR interface, each OLSR packet is now sent on the interfaces in IPv4 interface index order instead of socket heap address order, so results no longer depend on heap layout.
 
 ## Changes from ns-3.48 to ns-3.49
 

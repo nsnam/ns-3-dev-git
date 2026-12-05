@@ -17,6 +17,7 @@ build_lib(
     test/bug780-test.cc
     test/hello-regression-test.cc
     test/olsr-header-test-suite.cc
+    test/olsr-multi-interface-test.cc
     test/olsr-routing-protocol-test-suite.cc
     test/tc-regression-test.cc
     test/olsr-traced-callback-typedef-test-suite.cc

@@ -810,9 +810,10 @@ class RoutingProtocol : public Ipv4RoutingProtocol
 
     // One socket per interface, each bound to that interface's address
     // (reason: for OLSR Link Sensing we need to know on which interface
-    // HELLO messages arrive)
-    std::map<Ptr<Socket>, Ipv4InterfaceAddress>
-        m_sendSockets;        //!< Container of sockets and the interfaces they are opened onto.
+    // HELLO messages arrive). Keyed by IPv4 interface index so that packets
+    // are sent on the interfaces in index order.
+    std::map<uint32_t, std::pair<Ptr<Socket>, Ipv4InterfaceAddress>>
+        m_sendSockets;        //!< Sockets and the interface addresses they are opened onto.
     Ptr<Socket> m_recvSocket; //!< Receiving socket.
 
     /// Rx packet trace.

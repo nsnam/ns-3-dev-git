@@ -291,7 +291,7 @@ RoutingProtocol::DoDispose()
 
     for (auto iter = m_sendSockets.begin(); iter != m_sendSockets.end(); iter++)
     {
-        iter->first->Close();
+        iter->second.first->Close();
     }
     m_sendSockets.clear();
     m_table.clear();
@@ -430,7 +430,8 @@ RoutingProtocol::DoInitialize()
             NS_FATAL_ERROR("Failed to bind() OLSR socket");
         }
         socket->SetRecvPktInfo(true);
-        m_sendSockets[socket] = m_ipv4->GetAddress(i, 0);
+        bool inserted = m_sendSockets.try_emplace(i, socket, m_ipv4->GetAddress(i, 0)).second;
+        NS_ABORT_MSG_IF(!inserted, "OLSR send socket already exists for interface " << i);
 
         canRunOlsr = true;
     }
@@ -1664,8 +1665,9 @@ RoutingProtocol::SendPacket(Ptr<Packet> packet, const MessageList& containedMess
     for (auto i = m_sendSockets.begin(); i != m_sendSockets.end(); i++)
     {
         Ptr<Packet> pkt = packet->Copy();
-        Ipv4Address bcast = i->second.GetLocal().GetSubnetDirectedBroadcast(i->second.GetMask());
-        i->first->SendTo(pkt, 0, InetSocketAddress(bcast, OLSR_PORT_NUMBER));
+        const Ipv4InterfaceAddress& iface = i->second.second;
+        Ipv4Address bcast = iface.GetLocal().GetSubnetDirectedBroadcast(iface.GetMask());
+        i->second.first->SendTo(pkt, 0, InetSocketAddress(bcast, OLSR_PORT_NUMBER));
     }
 }
 
@@ -3176,7 +3178,7 @@ RoutingProtocol::IsMyOwnAddress(const Ipv4Address& a) const
 {
     for (auto j = m_sendSockets.begin(); j != m_sendSockets.end(); ++j)
     {
-        Ipv4InterfaceAddress iface = j->second;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (a == iface.GetLocal())
         {
             return true;
