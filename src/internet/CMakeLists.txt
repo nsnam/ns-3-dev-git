@@ -335,6 +335,7 @@ set(test_sources
     test/ipv6-ripng-test.cc
     test/ipv6-test.cc
     test/neighbor-cache-test.cc
+    test/rip-multi-interface-test.cc
     test/rtt-test.cc
     test/tcp-abe-test.cc
     test/tcp-advertised-window-test.cc

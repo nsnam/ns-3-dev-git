@@ -391,15 +391,13 @@ class Rip : public Ipv4RoutingProtocol
 
     // note: we can not trust the result of socket->GetBoundNetDevice ()->GetIfIndex ();
     // it is dependent on the interface initialization (i.e., if the loopback is already up).
+    // Keyed by interface index, so that the sockets are used in interface order. An
+    // interface has one socket per address, kept in the order they were added.
     /// Socket list type
-    typedef std::map<Ptr<Socket>, uint32_t> SocketList;
-    /// Socket list type iterator
-    typedef std::map<Ptr<Socket>, uint32_t>::iterator SocketListI;
-    /// Socket list type const iterator
-    typedef std::map<Ptr<Socket>, uint32_t>::const_iterator SocketListCI;
+    typedef std::multimap<uint32_t, Ptr<Socket>> SocketList;
 
     SocketList
-        m_unicastSocketList; //!< list of sockets for unicast messages (socket, interface index)
+        m_unicastSocketList; //!< list of sockets for unicast messages (interface index, socket)
     Ptr<Socket> m_multicastRecvSocket; //!< multicast receive socket
 
     EventId m_nextUnsolicitedUpdate; //!< Next Unsolicited Update event

@@ -150,7 +150,7 @@ RipNg::DoInitialize()
                 socket->SetRecvCallback(MakeCallback(&RipNg::Receive, this));
                 socket->SetIpv6RecvHopLimit(true);
                 socket->SetRecvPktInfo(true);
-                m_unicastSocketList[socket] = i;
+                m_unicastSocketList.emplace(i, socket);
             }
             else if (m_ipv6->GetAddress(i, j).GetScope() == Ipv6InterfaceAddress::GLOBAL)
             {
@@ -301,15 +301,7 @@ RipNg::NotifyInterfaceUp(uint32_t i)
         return;
     }
 
-    bool sendSocketFound = false;
-    for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end(); iter++)
-    {
-        if (iter->second == i)
-        {
-            sendSocketFound = true;
-            break;
-        }
-    }
+    bool sendSocketFound = m_unicastSocketList.contains(i);
 
     bool activeInterface = false;
     if (m_interfaceExclusions.find(i) == m_interfaceExclusions.end())
@@ -335,7 +327,7 @@ RipNg::NotifyInterfaceUp(uint32_t i)
             socket->SetRecvCallback(MakeCallback(&RipNg::Receive, this));
             socket->SetIpv6RecvHopLimit(true);
             socket->SetRecvPktInfo(true);
-            m_unicastSocketList[socket] = i;
+            m_unicastSocketList.emplace(i, socket);
         }
         else if (address.GetScope() == Ipv6InterfaceAddress::GLOBAL)
         {
@@ -371,16 +363,12 @@ RipNg::NotifyInterfaceDown(uint32_t interface)
         }
     }
 
-    for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end(); iter++)
+    auto iter = m_unicastSocketList.find(interface);
+    if (iter != m_unicastSocketList.end())
     {
-        NS_LOG_INFO("Checking socket for interface " << interface);
-        if (iter->second == interface)
-        {
-            NS_LOG_INFO("Removed socket for interface " << interface);
-            iter->first->Close();
-            m_unicastSocketList.erase(iter);
-            break;
-        }
+        NS_LOG_INFO("Removed socket for interface " << interface);
+        iter->second->Close();
+        m_unicastSocketList.erase(iter);
     }
 
     if (m_interfaceExclusions.find(interface) == m_interfaceExclusions.end())
@@ -578,7 +566,7 @@ RipNg::DoDispose()
 
     for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end(); iter++)
     {
-        iter->first->Close();
+        iter->second->Close();
     }
     m_unicastSocketList.clear();
 
@@ -841,13 +829,10 @@ RipNg::HandleRequests(RipNgHeader requestHdr,
                 // we use one of the sending sockets, as they're bound to the right interface
                 // and the local address might be used on different interfaces.
                 Ptr<Socket> sendingSocket;
-                for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end();
-                     iter++)
+                if (auto iter = m_unicastSocketList.find(incomingInterface);
+                    iter != m_unicastSocketList.end())
                 {
-                    if (iter->second == incomingInterface)
-                    {
-                        sendingSocket = iter->first;
-                    }
+                    sendingSocket = iter->second;
                 }
                 NS_ASSERT_MSG(sendingSocket,
                               "HandleRequest - Impossible to find a socket to send the reply");
@@ -929,12 +914,10 @@ RipNg::HandleRequests(RipNgHeader requestHdr,
         Ptr<Socket> sendingSocket;
         if (senderAddress.IsLinkLocal())
         {
-            for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end(); iter++)
+            if (auto iter = m_unicastSocketList.find(incomingInterface);
+                iter != m_unicastSocketList.end())
             {
-                if (iter->second == incomingInterface)
-                {
-                    sendingSocket = iter->first;
-                }
+                sendingSocket = iter->second;
             }
         }
         else
@@ -1183,7 +1166,7 @@ RipNg::DoSendRouteUpdate(bool periodic)
 
     for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end(); iter++)
     {
-        uint32_t interface = iter->second;
+        uint32_t interface = iter->first;
 
         if (m_interfaceExclusions.find(interface) == m_interfaceExclusions.end())
         {
@@ -1241,7 +1224,7 @@ RipNg::DoSendRouteUpdate(bool periodic)
                 {
                     p->AddHeader(hdr);
                     NS_LOG_DEBUG("SendTo: " << *p);
-                    iter->first->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
+                    iter->second->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
                     p->RemoveHeader(hdr);
                     hdr.ClearRtes();
                 }
@@ -1250,7 +1233,7 @@ RipNg::DoSendRouteUpdate(bool periodic)
             {
                 p->AddHeader(hdr);
                 NS_LOG_DEBUG("SendTo: " << *p);
-                iter->first->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
+                iter->second->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
             }
         }
     }
@@ -1371,12 +1354,12 @@ RipNg::SendRouteRequest()
 
     for (auto iter = m_unicastSocketList.begin(); iter != m_unicastSocketList.end(); iter++)
     {
-        uint32_t interface = iter->second;
+        uint32_t interface = iter->first;
 
         if (m_interfaceExclusions.find(interface) == m_interfaceExclusions.end())
         {
             NS_LOG_DEBUG("SendTo: " << *p);
-            iter->first->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
+            iter->second->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
         }
     }
 }

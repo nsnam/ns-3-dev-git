@@ -94,6 +94,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (spectrum) The channel updates of `ThreeGppChannelModel` (TR 38.901 Sec. 7.6.3.2, Procedure A, with `UpdatePeriod` set) recompute the power of each cluster with its own shadowing after the removal of weak clusters, so the updated channel realizations change.
 * (propagation, spectrum) `ThreeGppPropagationLossModel`, `ThreeGppUmaChannelConditionModel` and `ThreeGppChannelModel` take as the BS of a link the endpoint with a net device of one of the `SiteNetDeviceTypes` of the channel condition model (LTE eNBs and NR gNBs by default), whatever its height. Without such a device, or with one at both ends, the BS is the higher endpoint. The path loss of the UMi-Street Canyon links whose BS is not at 10 m changes, and no longer depends on the direction of the link. UMi-Street Canyon simulations with UTs above a BS that uses another net device must add its type to `SiteNetDeviceTypes`.
 * (dsdv) On nodes with more than one DSDV interface, the per-interface update sends and the default source address of `LoopbackRoute()` now follow NetDevice index order instead of socket heap address, so results no longer depend on heap layout.
+* (internet) On nodes with more than one RIP or RIPng interface, route requests and updates are now sent on the interfaces in interface index order instead of socket heap address order, and the socket used to answer a request on an interface with several addresses no longer depends on heap layout.
 
 ## Changes from ns-3.48 to ns-3.49
 
