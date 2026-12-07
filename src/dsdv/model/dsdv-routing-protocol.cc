@@ -232,7 +232,7 @@ RoutingProtocol::DoDispose()
     m_ipv4 = nullptr;
     for (auto iter = m_socketAddresses.begin(); iter != m_socketAddresses.end(); iter++)
     {
-        iter->first->Close();
+        iter->second.first->Close();
     }
     m_socketAddresses.clear();
     Ipv4RoutingProtocol::DoDispose();
@@ -415,7 +415,7 @@ RoutingProtocol::RouteInput(Ptr<const Packet> p,
     }
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ipv4InterfaceAddress iface = j->second;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (origin == iface.GetLocal())
         {
             return true;
@@ -424,7 +424,7 @@ RoutingProtocol::RouteInput(Ptr<const Packet> p,
     // LOCAL DELIVARY TO DSDV INTERFACES
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ipv4InterfaceAddress iface = j->second;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (m_ipv4->GetInterfaceForAddress(iface.GetLocal()) == iif)
         {
             if (dst == iface.GetBroadcast() || dst.IsBroadcast())
@@ -532,7 +532,7 @@ RoutingProtocol::LoopbackRoute(const Ipv4Header& hdr, Ptr<NetDevice> oif) const
         // Iterate to find an address on the oif device
         for (j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
         {
-            Ipv4Address addr = j->second.GetLocal();
+            Ipv4Address addr = j->second.second.GetLocal();
             int32_t interface = m_ipv4->GetInterfaceForAddress(addr);
             if (oif == m_ipv4->GetNetDevice(static_cast<uint32_t>(interface)))
             {
@@ -543,7 +543,7 @@ RoutingProtocol::LoopbackRoute(const Ipv4Header& hdr, Ptr<NetDevice> oif) const
     }
     else
     {
-        rt->SetSource(j->second.GetLocal());
+        rt->SetSource(j->second.second.GetLocal());
     }
     NS_ASSERT_MSG(rt->GetSource() != Ipv4Address(), "Valid DSDV source address not found");
     rt->SetGateway(Ipv4Address("127.0.0.1"));
@@ -559,8 +559,12 @@ RoutingProtocol::RecvDsdv(Ptr<Socket> socket)
     Ptr<Packet> packet = socket->RecvFrom(sourceAddress);
     InetSocketAddress inetSourceAddr = InetSocketAddress::ConvertFrom(sourceAddress);
     Ipv4Address sender = inetSourceAddr.GetIpv4();
-    Ipv4Address receiver = m_socketAddresses[socket].GetLocal();
-    Ptr<NetDevice> dev = m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(receiver));
+    Ptr<NetDevice> device = socket->GetBoundNetDevice();
+    NS_ABORT_MSG_IF(!device, "Received a DSDV packet from a socket without a bound device");
+    auto socketIter = m_socketAddresses.find(device->GetIfIndex());
+    NS_ABORT_MSG_IF(socketIter == m_socketAddresses.end(),
+                    "Received a DSDV packet from an unknown socket");
+    Ipv4Address receiver = socketIter->second.second.GetLocal();
     uint32_t packetSize = packet->GetSize();
     NS_LOG_FUNCTION(m_mainAddress << " received dsdv packet of size: " << packetSize
                                   << " and packet id: " << packet->GetUid());
@@ -575,7 +579,7 @@ RoutingProtocol::RecvDsdv(Ptr<Socket> socket)
         /*Verifying if the packets sent by me were returned back to me. If yes, discarding them!*/
         for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
         {
-            Ipv4InterfaceAddress interface = j->second;
+            Ipv4InterfaceAddress interface = j->second.second;
             if (dsdvHeader.GetDst() == interface.GetLocal())
             {
                 if (dsdvHeader.GetDstSeqno() % 2 == 1)
@@ -611,7 +615,7 @@ RoutingProtocol::RecvDsdv(Ptr<Socket> socket)
             {
                 NS_LOG_DEBUG("Received New Route!");
                 RoutingTableEntry newEntry(
-                    /*dev=*/dev,
+                    /*dev=*/device,
                     /*dst=*/dsdvHeader.GetDst(),
                     /*seqNo=*/dsdvHeader.GetDstSeqno(),
                     /*iface=*/m_ipv4->GetAddress(m_ipv4->GetInterfaceForAddress(receiver), 0),
@@ -820,8 +824,8 @@ RoutingProtocol::SendTriggeredUpdate()
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
         DsdvHeader dsdvHeader;
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         Ptr<Packet> packet = Create<Packet>();
         for (auto i = allRoutes.begin(); i != allRoutes.end(); ++i)
         {
@@ -901,8 +905,8 @@ RoutingProtocol::SendPeriodicUpdate()
     NS_LOG_FUNCTION(m_mainAddress << " is sending out its periodic update");
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         Ptr<Packet> packet = Create<Packet>();
         for (auto i = allRoutes.begin(); i != allRoutes.end(); ++i)
         {
@@ -996,6 +1000,13 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     {
         return;
     }
+    auto ifIndex = l3->GetNetDevice(i)->GetIfIndex();
+    if (m_socketAddresses.contains(ifIndex))
+    {
+        NS_LOG_LOGIC("DSDV socket already exists for interface " << i << " (device " << ifIndex
+                                                                 << ")");
+        return;
+    }
     // Create a socket to listen only on this interface
     Ptr<Socket> socket = Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
     NS_ASSERT(socket);
@@ -1004,7 +1015,8 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT));
     socket->SetAllowBroadcast(true);
     socket->SetAttribute("IpTtl", UintegerValue(1));
-    m_socketAddresses.insert(std::make_pair(socket, iface));
+    auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
+    NS_ABORT_MSG_IF(!inserted, "DSDV socket entry already exists for device " << ifIndex);
     // Add local broadcast record to the routing table
     Ptr<NetDevice> dev = m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(iface.GetLocal()));
     RoutingTableEntry rt(/*dev=*/dev,
@@ -1027,10 +1039,12 @@ RoutingProtocol::NotifyInterfaceDown(uint32_t i)
 {
     Ptr<Ipv4L3Protocol> l3 = m_ipv4->GetObject<Ipv4L3Protocol>();
     Ptr<NetDevice> dev = l3->GetNetDevice(i);
-    Ptr<Socket> socket = FindSocketWithInterfaceAddress(m_ipv4->GetAddress(i, 0));
-    NS_ASSERT(socket);
-    socket->Close();
-    m_socketAddresses.erase(socket);
+    auto ifIndex = dev->GetIfIndex();
+    auto iter = m_socketAddresses.find(ifIndex);
+    NS_ABORT_MSG_IF(iter == m_socketAddresses.end(),
+                    "DSDV socket entry not found for device " << ifIndex);
+    iter->second.first->Close();
+    m_socketAddresses.erase(iter);
     if (m_socketAddresses.empty())
     {
         NS_LOG_LOGIC("No dsdv interfaces");
@@ -1058,6 +1072,10 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
         {
             return;
         }
+        auto ifIndex = l3->GetNetDevice(i)->GetIfIndex();
+        NS_ABORT_MSG_IF(m_socketAddresses.contains(ifIndex),
+                        "DSDV socket entry already exists for interface " << i << " (device "
+                                                                          << ifIndex << ")");
         Ptr<Socket> socket = Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
         NS_ASSERT(socket);
         socket->SetRecvCallback(MakeCallback(&RoutingProtocol::RecvDsdv, this));
@@ -1065,7 +1083,8 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
         socket->BindToNetDevice(l3->GetNetDevice(i));
         socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT));
         socket->SetAllowBroadcast(true);
-        m_socketAddresses.insert(std::make_pair(socket, iface));
+        auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
+        NS_ABORT_MSG_IF(!inserted, "DSDV socket entry already exists for device " << ifIndex);
         Ptr<NetDevice> dev = m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(iface.GetLocal()));
         RoutingTableEntry rt(/*dev=*/dev,
                              /*dst=*/iface.GetBroadcast(),
@@ -1084,8 +1103,14 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
     Ptr<Socket> socket = FindSocketWithInterfaceAddress(address);
     if (socket)
     {
-        m_socketAddresses.erase(socket);
         Ptr<Ipv4L3Protocol> l3 = m_ipv4->GetObject<Ipv4L3Protocol>();
+        auto ifIndex = l3->GetNetDevice(i)->GetIfIndex();
+        auto storedSocket = m_socketAddresses.find(ifIndex);
+        NS_ABORT_MSG_IF(storedSocket == m_socketAddresses.end() ||
+                            storedSocket->second.first != socket,
+                        "DSDV socket does not match the entry for device " << ifIndex);
+        storedSocket->second.first->Close();
+        m_socketAddresses.erase(storedSocket);
         if (l3->GetNAddresses(i))
         {
             Ipv4InterfaceAddress iface = l3->GetAddress(i, 0);
@@ -1095,9 +1120,11 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
             NS_ASSERT(socket);
             socket->SetRecvCallback(MakeCallback(&RoutingProtocol::RecvDsdv, this));
             // Bind to any IP address so that broadcasts can be received
+            socket->BindToNetDevice(l3->GetNetDevice(i));
             socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT));
             socket->SetAllowBroadcast(true);
-            m_socketAddresses.insert(std::make_pair(socket, iface));
+            auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
+            NS_ABORT_MSG_IF(!inserted, "DSDV socket entry already exists for device " << ifIndex);
         }
     }
 }
@@ -1107,8 +1134,8 @@ RoutingProtocol::FindSocketWithInterfaceAddress(Ipv4InterfaceAddress addr) const
 {
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (iface == addr)
         {
             return socket;

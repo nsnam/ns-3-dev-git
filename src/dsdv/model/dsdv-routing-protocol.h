@@ -147,8 +147,8 @@ class RoutingProtocol : public Ipv4RoutingProtocol
     Ipv4Address m_mainAddress;
     /// IP protocol
     Ptr<Ipv4> m_ipv4;
-    /// Raw socket per each IP interface, map socket -> iface address (IP + mask)
-    std::map<Ptr<Socket>, Ipv4InterfaceAddress> m_socketAddresses;
+    /// Raw socket per each IP interface, map NetDevice index -> socket and iface address
+    std::map<uint32_t, std::pair<Ptr<Socket>, Ipv4InterfaceAddress>> m_socketAddresses;
     /// Loopback device used to defer route requests until a route is found
     Ptr<NetDevice> m_lo;
     /// Main Routing table for the node

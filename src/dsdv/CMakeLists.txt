@@ -14,5 +14,6 @@ build_lib(
     model/dsdv-rtable.h
   LIBRARIES_TO_LINK ${libmesh}
                     ${libinternet-apps}
-  TEST_SOURCES test/dsdv-testcase.cc
+  TEST_SOURCES test/dsdv-multi-interface-test.cc
+               test/dsdv-testcase.cc
 )
