@@ -95,6 +95,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (propagation, spectrum) `ThreeGppPropagationLossModel`, `ThreeGppUmaChannelConditionModel` and `ThreeGppChannelModel` take as the BS of a link the endpoint with a net device of one of the `SiteNetDeviceTypes` of the channel condition model (LTE eNBs and NR gNBs by default), whatever its height. Without such a device, or with one at both ends, the BS is the higher endpoint. The path loss of the UMi-Street Canyon links whose BS is not at 10 m changes, and no longer depends on the direction of the link. UMi-Street Canyon simulations with UTs above a BS that uses another net device must add its type to `SiteNetDeviceTypes`.
 * (dsdv) On nodes with more than one DSDV interface, the per-interface update sends and the default source address of `LoopbackRoute()` now follow NetDevice index order instead of socket heap address, so results no longer depend on heap layout.
 * (internet) On nodes with more than one RIP or RIPng interface, route requests and updates are now sent on the interfaces in interface index order instead of socket heap address order, and the socket used to answer a request on an interface with several addresses no longer depends on heap layout.
+* (internet) RIP and RIPng now abort, in all build profiles, if they cannot bind a socket to an address of an interface. Previously this was only checked by an assert at initialization, and not checked when an interface came up.
 
 ## Changes from ns-3.48 to ns-3.49
 

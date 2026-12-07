@@ -139,18 +139,7 @@ RipNg::DoInitialize()
             Ipv6InterfaceAddress address = m_ipv6->GetAddress(i, j);
             if (address.GetScope() == Ipv6InterfaceAddress::LINKLOCAL && activeInterface)
             {
-                NS_LOG_LOGIC("RIPng: adding socket to " << address.GetAddress());
-                TypeId tid = TypeId::LookupByName("ns3::UdpSocketFactory");
-                Ptr<Node> theNode = GetObject<Node>();
-                Ptr<Socket> socket = Socket::CreateSocket(theNode, tid);
-                Inet6SocketAddress local = Inet6SocketAddress(address.GetAddress(), RIPNG_PORT);
-                socket->BindToNetDevice(m_ipv6->GetNetDevice(i));
-                int ret = socket->Bind(local);
-                NS_ASSERT_MSG(ret == 0, "Bind unsuccessful");
-                socket->SetRecvCallback(MakeCallback(&RipNg::Receive, this));
-                socket->SetIpv6RecvHopLimit(true);
-                socket->SetRecvPktInfo(true);
-                m_unicastSocketList.emplace(i, socket);
+                AddUnicastSocket(i, address);
             }
             else if (m_ipv6->GetAddress(i, j).GetScope() == Ipv6InterfaceAddress::GLOBAL)
             {
@@ -317,17 +306,7 @@ RipNg::NotifyInterfaceUp(uint32_t i)
         if (address.GetScope() == Ipv6InterfaceAddress::LINKLOCAL && !sendSocketFound &&
             activeInterface)
         {
-            NS_LOG_LOGIC("RIPng: adding sending socket to " << address.GetAddress());
-            TypeId tid = TypeId::LookupByName("ns3::UdpSocketFactory");
-            Ptr<Node> theNode = GetObject<Node>();
-            Ptr<Socket> socket = Socket::CreateSocket(theNode, tid);
-            Inet6SocketAddress local = Inet6SocketAddress(address.GetAddress(), RIPNG_PORT);
-            socket->BindToNetDevice(m_ipv6->GetNetDevice(i));
-            socket->Bind(local);
-            socket->SetRecvCallback(MakeCallback(&RipNg::Receive, this));
-            socket->SetIpv6RecvHopLimit(true);
-            socket->SetRecvPktInfo(true);
-            m_unicastSocketList.emplace(i, socket);
+            AddUnicastSocket(i, address);
         }
         else if (address.GetScope() == Ipv6InterfaceAddress::GLOBAL)
         {
@@ -363,13 +342,14 @@ RipNg::NotifyInterfaceDown(uint32_t interface)
         }
     }
 
-    auto iter = m_unicastSocketList.find(interface);
-    if (iter != m_unicastSocketList.end())
+    // if there's no element equal to "interface" in the multimap, first and last will be identical.
+    auto [first, last] = m_unicastSocketList.equal_range(interface);
+    for (auto iter = first; iter != last; iter++)
     {
         NS_LOG_INFO("Removed socket for interface " << interface);
         iter->second->Close();
-        m_unicastSocketList.erase(iter);
     }
+    m_unicastSocketList.erase(first, last);
 
     if (m_interfaceExclusions.find(interface) == m_interfaceExclusions.end())
     {
@@ -400,6 +380,12 @@ RipNg::NotifyAddAddress(uint32_t interface, Ipv6InterfaceAddress address)
         AddNetworkRouteTo(networkAddress, networkMask, interface);
     }
 
+    // Before initialization, DoInitialize() opens the sockets of all the addresses.
+    if (m_initialized && address.GetScope() == Ipv6InterfaceAddress::LINKLOCAL)
+    {
+        AddUnicastSocket(interface, address);
+    }
+
     SendTriggeredRouteUpdate();
 }
 
@@ -407,6 +393,8 @@ void
 RipNg::NotifyRemoveAddress(uint32_t interface, Ipv6InterfaceAddress address)
 {
     NS_LOG_FUNCTION(this << interface << address);
+
+    RemoveUnicastSocket(interface, address.GetAddress());
 
     if (!m_ipv6->IsUp(interface))
     {
@@ -1360,6 +1348,45 @@ RipNg::SendRouteRequest()
         {
             NS_LOG_DEBUG("SendTo: " << *p);
             iter->second->SendTo(p, 0, Inet6SocketAddress(RIPNG_ALL_NODE, RIPNG_PORT));
+        }
+    }
+}
+
+void
+RipNg::AddUnicastSocket(uint32_t interface, const Ipv6InterfaceAddress& address)
+{
+    NS_LOG_FUNCTION(this << interface << address);
+
+    NS_LOG_LOGIC("RIPng: adding socket to " << address.GetAddress());
+    TypeId tid = TypeId::LookupByName("ns3::UdpSocketFactory");
+    Ptr<Socket> socket = Socket::CreateSocket(GetObject<Node>(), tid);
+    socket->BindToNetDevice(m_ipv6->GetNetDevice(interface));
+    NS_ABORT_MSG_IF(socket->Bind(Inet6SocketAddress(address.GetAddress(), RIPNG_PORT)) != 0,
+                    "RIPng: failed to bind a socket to " << address.GetAddress() << " port "
+                                                         << RIPNG_PORT);
+    socket->SetRecvCallback(MakeCallback(&RipNg::Receive, this));
+    socket->SetIpv6RecvHopLimit(true);
+    socket->SetRecvPktInfo(true);
+    m_unicastSocketList.emplace(interface, socket);
+}
+
+void
+RipNg::RemoveUnicastSocket(uint32_t interface, Ipv6Address address)
+{
+    NS_LOG_FUNCTION(this << interface << address);
+
+    // if there's no element equal to "interface" in the multimap, first and last will be identical.
+    auto [first, last] = m_unicastSocketList.equal_range(interface);
+    for (auto iter = first; iter != last; iter++)
+    {
+        Address local;
+        iter->second->GetSockName(local);
+        if (Inet6SocketAddress::ConvertFrom(local).GetIpv6() == address)
+        {
+            NS_LOG_INFO("Removed socket for " << address << " on interface " << interface);
+            iter->second->Close();
+            m_unicastSocketList.erase(iter);
+            return;
         }
     }
 }

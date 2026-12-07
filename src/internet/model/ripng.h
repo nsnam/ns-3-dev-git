@@ -373,6 +373,20 @@ class RipNg : public Ipv6RoutingProtocol
     void SendRouteRequest();
 
     /**
+     * @brief Open a socket to send RIPng messages from a link-local address of an interface.
+     * @param interface the interface index
+     * @param address the link-local address
+     */
+    void AddUnicastSocket(uint32_t interface, const Ipv6InterfaceAddress& address);
+
+    /**
+     * @brief Close the socket bound to an address of an interface, if there is one.
+     * @param interface the interface index
+     * @param address the address
+     */
+    void RemoveUnicastSocket(uint32_t interface, Ipv6Address address);
+
+    /**
      * @brief Send Triggered Routing Updates on all interfaces.
      */
     void SendTriggeredRouteUpdate();

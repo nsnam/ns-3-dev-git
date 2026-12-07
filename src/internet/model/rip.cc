@@ -145,20 +145,7 @@ Rip::DoInitialize()
             Ipv4InterfaceAddress address = m_ipv4->GetAddress(i, j);
             if (address.GetScope() != Ipv4InterfaceAddress::HOST && activeInterface)
             {
-                NS_LOG_LOGIC("RIP: adding socket to " << address.GetLocal());
-                TypeId tid = TypeId::LookupByName("ns3::UdpSocketFactory");
-                Ptr<Node> theNode = GetObject<Node>();
-                Ptr<Socket> socket = Socket::CreateSocket(theNode, tid);
-                InetSocketAddress local = InetSocketAddress(address.GetLocal(), RIP_PORT);
-                socket->BindToNetDevice(m_ipv4->GetNetDevice(i));
-                int ret = socket->Bind(local);
-                NS_ASSERT_MSG(ret == 0, "Bind unsuccessful");
-
-                socket->SetRecvCallback(MakeCallback(&Rip::Receive, this));
-                socket->SetIpRecvTtl(true);
-                socket->SetRecvPktInfo(true);
-
-                m_unicastSocketList.emplace(i, socket);
+                AddUnicastSocket(i, address);
             }
             else if (m_ipv4->GetAddress(i, j).GetScope() == Ipv4InterfaceAddress::GLOBAL)
             {
@@ -349,17 +336,7 @@ Rip::NotifyInterfaceUp(uint32_t i)
 
         if (address.GetScope() != Ipv4InterfaceAddress::HOST && !sendSocketFound && activeInterface)
         {
-            NS_LOG_LOGIC("RIP: adding sending socket to " << address.GetLocal());
-            TypeId tid = TypeId::LookupByName("ns3::UdpSocketFactory");
-            Ptr<Node> theNode = GetObject<Node>();
-            Ptr<Socket> socket = Socket::CreateSocket(theNode, tid);
-            InetSocketAddress local = InetSocketAddress(address.GetLocal(), RIP_PORT);
-            socket->BindToNetDevice(m_ipv4->GetNetDevice(i));
-            socket->Bind(local);
-            socket->SetRecvCallback(MakeCallback(&Rip::Receive, this));
-            socket->SetIpRecvTtl(true);
-            socket->SetRecvPktInfo(true);
-            m_unicastSocketList.emplace(i, socket);
+            AddUnicastSocket(i, address);
         }
         if (address.GetScope() == Ipv4InterfaceAddress::GLOBAL)
         {
@@ -395,13 +372,14 @@ Rip::NotifyInterfaceDown(uint32_t interface)
         }
     }
 
-    auto iter = m_unicastSocketList.find(interface);
-    if (iter != m_unicastSocketList.end())
+    // if there's no element equal to "interface" in the multimap, first and last will be identical.
+    auto [first, last] = m_unicastSocketList.equal_range(interface);
+    for (auto iter = first; iter != last; iter++)
     {
         NS_LOG_INFO("Removed socket for interface " << interface);
         iter->second->Close();
-        m_unicastSocketList.erase(iter);
     }
+    m_unicastSocketList.erase(first, last);
 
     if (m_interfaceExclusions.find(interface) == m_interfaceExclusions.end())
     {
@@ -432,6 +410,12 @@ Rip::NotifyAddAddress(uint32_t interface, Ipv4InterfaceAddress address)
         AddNetworkRouteTo(networkAddress, networkMask, interface);
     }
 
+    // Before initialization, DoInitialize() opens the sockets of all the addresses.
+    if (m_initialized && address.GetScope() != Ipv4InterfaceAddress::HOST)
+    {
+        AddUnicastSocket(interface, address);
+    }
+
     SendTriggeredRouteUpdate();
 }
 
@@ -439,6 +423,8 @@ void
 Rip::NotifyRemoveAddress(uint32_t interface, Ipv4InterfaceAddress address)
 {
     NS_LOG_FUNCTION(this << interface << address);
+
+    RemoveUnicastSocket(interface, address.GetLocal());
 
     if (!m_ipv4->IsUp(interface))
     {
@@ -1361,6 +1347,45 @@ Rip::SendRouteRequest()
         {
             NS_LOG_DEBUG("SendTo: " << *p);
             iter->second->SendTo(p, 0, InetSocketAddress(RIP_ALL_NODE, RIP_PORT));
+        }
+    }
+}
+
+void
+Rip::AddUnicastSocket(uint32_t interface, const Ipv4InterfaceAddress& address)
+{
+    NS_LOG_FUNCTION(this << interface << address);
+
+    NS_LOG_LOGIC("RIP: adding socket to " << address.GetLocal());
+    TypeId tid = TypeId::LookupByName("ns3::UdpSocketFactory");
+    Ptr<Socket> socket = Socket::CreateSocket(GetObject<Node>(), tid);
+    socket->BindToNetDevice(m_ipv4->GetNetDevice(interface));
+    NS_ABORT_MSG_IF(socket->Bind(InetSocketAddress(address.GetLocal(), RIP_PORT)) != 0,
+                    "RIP: failed to bind a socket to " << address.GetLocal() << " port "
+                                                       << RIP_PORT);
+    socket->SetRecvCallback(MakeCallback(&Rip::Receive, this));
+    socket->SetIpRecvTtl(true);
+    socket->SetRecvPktInfo(true);
+    m_unicastSocketList.emplace(interface, socket);
+}
+
+void
+Rip::RemoveUnicastSocket(uint32_t interface, Ipv4Address address)
+{
+    NS_LOG_FUNCTION(this << interface << address);
+
+    // if there's no element equal to "interface" in the multimap, first and last will be identical.
+    auto [first, last] = m_unicastSocketList.equal_range(interface);
+    for (auto iter = first; iter != last; iter++)
+    {
+        Address local;
+        iter->second->GetSockName(local);
+        if (InetSocketAddress::ConvertFrom(local).GetIpv4() == address)
+        {
+            NS_LOG_INFO("Removed socket for " << address << " on interface " << interface);
+            iter->second->Close();
+            m_unicastSocketList.erase(iter);
+            return;
         }
     }
 }

@@ -93,6 +93,7 @@ but other contemporaneous versions may also work.
 - (propagation, spectrum) The 3GPP channel condition, propagation loss and channel models clear their per-node and per-link values on `Simulator::Destroy()`.
 - (dsdv) #1409 DSDV results on multi-interface nodes no longer depend on heap layout. Removing one of two addresses from a DSDV interface no longer aborts, and the updates on that interface are still sent from the DSDV port.
 - (internet) #1409 RIP and RIPng results on multi-interface nodes no longer depend on heap layout.
+- (internet) RIP and RIPng now close all the sockets of an interface when it goes down, and open or close a socket when an address is added to or removed from an interface. RIPng no longer aborts after a link-local address with a socket is removed.
 
 ## Release 3.49
 

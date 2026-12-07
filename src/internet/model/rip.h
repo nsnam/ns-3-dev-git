@@ -359,6 +359,20 @@ class Rip : public Ipv4RoutingProtocol
     void SendRouteRequest();
 
     /**
+     * @brief Open a socket to send RIP messages from an address of an interface.
+     * @param interface the interface index
+     * @param address the address
+     */
+    void AddUnicastSocket(uint32_t interface, const Ipv4InterfaceAddress& address);
+
+    /**
+     * @brief Close the socket bound to an address of an interface, if there is one.
+     * @param interface the interface index
+     * @param address the address
+     */
+    void RemoveUnicastSocket(uint32_t interface, Ipv4Address address);
+
+    /**
      * @brief Send Triggered Routing Updates on all interfaces.
      */
     void SendTriggeredRouteUpdate();
