@@ -252,11 +252,12 @@ class RoutingProtocol : public Ipv4RoutingProtocol
 
     /// IP protocol
     Ptr<Ipv4> m_ipv4;
-    /// Raw unicast socket per each IP interface, map socket -> iface address (IP + mask)
-    std::map<Ptr<Socket>, Ipv4InterfaceAddress> m_socketAddresses;
-    /// Raw subnet directed broadcast socket per each IP interface, map socket -> iface address (IP
-    /// + mask)
-    std::map<Ptr<Socket>, Ipv4InterfaceAddress> m_socketSubnetBroadcastAddresses;
+    /// Raw unicast socket per each IP interface, map NetDevice index -> socket and iface address
+    std::map<uint32_t, std::pair<Ptr<Socket>, Ipv4InterfaceAddress>> m_socketAddresses;
+    /// Raw subnet directed broadcast socket per each IP interface, map NetDevice index -> socket
+    /// and iface address
+    std::map<uint32_t, std::pair<Ptr<Socket>, Ipv4InterfaceAddress>>
+        m_socketSubnetBroadcastAddresses;
     /// Loopback device used to defer RREQ until packet will be fully formed
     Ptr<NetDevice> m_lo;
 

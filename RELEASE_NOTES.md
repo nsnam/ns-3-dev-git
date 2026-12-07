@@ -63,6 +63,7 @@ but other contemporaneous versions may also work.
 - (wifi) Fixed the Channel Center Frequency Segment 1 (CCFS1) subfield in the VHT Operation element when the operating channel is 80+80 MHz.
 - (wifi) Fixed the Channel Center Frequency Segment 1 (CCFS1) subfield in the HE 6 GHz Operation Information field when the operating channel is 80+80 MHz.
 - (examples) Fixed incorrect channel settings when 80+80 MHz is used in the `wifi-vht-network` and `wifi-he-network` examples.
+- (aodv) #1409 AODV results on multi-interface nodes no longer depend on heap layout. Removing an address also erases its subnet broadcast socket from the correct map.
 
 ## Release 3.49
 

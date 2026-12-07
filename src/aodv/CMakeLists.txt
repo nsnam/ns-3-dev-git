@@ -28,4 +28,5 @@ build_lib(
     test/aodv-test-suite.cc
     test/loopback.cc
     test/bug-772.cc
+    test/aodv-multi-interface-test.cc
 )

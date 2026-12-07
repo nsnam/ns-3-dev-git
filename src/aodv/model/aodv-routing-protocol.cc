@@ -355,14 +355,14 @@ RoutingProtocol::DoDispose()
     m_ipv4 = nullptr;
     for (auto iter = m_socketAddresses.begin(); iter != m_socketAddresses.end(); iter++)
     {
-        iter->first->Close();
+        iter->second.first->Close();
     }
     m_socketAddresses.clear();
     for (auto iter = m_socketSubnetBroadcastAddresses.begin();
          iter != m_socketSubnetBroadcastAddresses.end();
          iter++)
     {
-        iter->first->Close();
+        iter->second.first->Close();
     }
     m_socketSubnetBroadcastAddresses.clear();
     Ipv4RoutingProtocol::DoDispose();
@@ -531,7 +531,7 @@ RoutingProtocol::RouteInput(Ptr<const Packet> p,
     // Broadcast local delivery/forwarding
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ipv4InterfaceAddress iface = j->second;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (m_ipv4->GetInterfaceForAddress(iface.GetLocal()) == iif)
         {
             if (dst == iface.GetBroadcast() || dst.IsBroadcast())
@@ -731,6 +731,13 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     {
         return;
     }
+    auto ifIndex = l3->GetNetDevice(i)->GetIfIndex();
+    if (m_socketAddresses.contains(ifIndex) || m_socketSubnetBroadcastAddresses.contains(ifIndex))
+    {
+        NS_LOG_LOGIC("AODV sockets already exist for interface " << i << " (device " << ifIndex
+                                                                 << ")");
+        return;
+    }
 
     // Create a socket to listen only on this interface
     Ptr<Socket> socket = Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
@@ -740,7 +747,8 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     socket->Bind(InetSocketAddress(iface.GetLocal(), AODV_PORT));
     socket->SetAllowBroadcast(true);
     socket->SetIpRecvTtl(true);
-    m_socketAddresses.insert(std::make_pair(socket, iface));
+    auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
+    NS_ABORT_MSG_IF(!inserted, "AODV unicast socket entry already exists for device " << ifIndex);
 
     // create also a subnet broadcast socket
     socket = Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
@@ -750,7 +758,9 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     socket->Bind(InetSocketAddress(iface.GetBroadcast(), AODV_PORT));
     socket->SetAllowBroadcast(true);
     socket->SetIpRecvTtl(true);
-    m_socketSubnetBroadcastAddresses.insert(std::make_pair(socket, iface));
+    inserted = m_socketSubnetBroadcastAddresses.try_emplace(ifIndex, socket, iface).second;
+    NS_ABORT_MSG_IF(!inserted,
+                    "AODV subnet broadcast socket entry already exists for device " << ifIndex);
 
     // Add local broadcast record to the routing table
     Ptr<NetDevice> dev = m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(iface.GetLocal()));
@@ -812,16 +822,19 @@ RoutingProtocol::NotifyInterfaceDown(uint32_t i)
     }
 
     // Close socket
-    Ptr<Socket> socket = FindSocketWithInterfaceAddress(m_ipv4->GetAddress(i, 0));
-    NS_ASSERT(socket);
-    socket->Close();
-    m_socketAddresses.erase(socket);
+    auto ifIndex = dev->GetIfIndex();
+    auto iter = m_socketAddresses.find(ifIndex);
+    NS_ABORT_MSG_IF(iter == m_socketAddresses.end(),
+                    "AODV unicast socket entry not found for device " << ifIndex);
+    iter->second.first->Close();
+    m_socketAddresses.erase(iter);
 
     // Close socket
-    socket = FindSubnetBroadcastSocketWithInterfaceAddress(m_ipv4->GetAddress(i, 0));
-    NS_ASSERT(socket);
-    socket->Close();
-    m_socketSubnetBroadcastAddresses.erase(socket);
+    auto subnetIter = m_socketSubnetBroadcastAddresses.find(ifIndex);
+    NS_ABORT_MSG_IF(subnetIter == m_socketSubnetBroadcastAddresses.end(),
+                    "AODV subnet broadcast socket entry not found for device " << ifIndex);
+    subnetIter->second.first->Close();
+    m_socketSubnetBroadcastAddresses.erase(subnetIter);
 
     if (m_socketAddresses.empty())
     {
@@ -853,6 +866,11 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
             {
                 return;
             }
+            auto ifIndex = l3->GetNetDevice(i)->GetIfIndex();
+            NS_ABORT_MSG_IF(m_socketAddresses.contains(ifIndex) ||
+                                m_socketSubnetBroadcastAddresses.contains(ifIndex),
+                            "AODV socket entry already exists for interface " << i << " (device "
+                                                                              << ifIndex << ")");
             // Create a socket to listen only on this interface
             Ptr<Socket> socket =
                 Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
@@ -861,7 +879,9 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
             socket->BindToNetDevice(l3->GetNetDevice(i));
             socket->Bind(InetSocketAddress(iface.GetLocal(), AODV_PORT));
             socket->SetAllowBroadcast(true);
-            m_socketAddresses.insert(std::make_pair(socket, iface));
+            auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
+            NS_ABORT_MSG_IF(!inserted,
+                            "AODV unicast socket entry already exists for device " << ifIndex);
 
             // create also a subnet directed broadcast socket
             socket = Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
@@ -871,7 +891,10 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
             socket->Bind(InetSocketAddress(iface.GetBroadcast(), AODV_PORT));
             socket->SetAllowBroadcast(true);
             socket->SetIpRecvTtl(true);
-            m_socketSubnetBroadcastAddresses.insert(std::make_pair(socket, iface));
+            inserted = m_socketSubnetBroadcastAddresses.try_emplace(ifIndex, socket, iface).second;
+            NS_ABORT_MSG_IF(!inserted,
+                            "AODV subnet broadcast socket entry already exists for device "
+                                << ifIndex);
 
             // Add local broadcast record to the routing table
             Ptr<NetDevice> dev =
@@ -901,18 +924,27 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
     Ptr<Socket> socket = FindSocketWithInterfaceAddress(address);
     if (socket)
     {
+        Ptr<Ipv4L3Protocol> l3 = m_ipv4->GetObject<Ipv4L3Protocol>();
+        auto ifIndex = l3->GetNetDevice(i)->GetIfIndex();
         m_routingTable.DeleteAllRoutesFromInterface(address);
-        socket->Close();
-        m_socketAddresses.erase(socket);
+        auto storedSocket = m_socketAddresses.find(ifIndex);
+        NS_ABORT_MSG_IF(storedSocket == m_socketAddresses.end() ||
+                            storedSocket->second.first != socket,
+                        "AODV unicast socket does not match interface index");
+        storedSocket->second.first->Close();
+        m_socketAddresses.erase(storedSocket);
 
         Ptr<Socket> unicastSocket = FindSubnetBroadcastSocketWithInterfaceAddress(address);
         if (unicastSocket)
         {
-            unicastSocket->Close();
-            m_socketAddresses.erase(unicastSocket);
+            auto storedSubnetSocket = m_socketSubnetBroadcastAddresses.find(ifIndex);
+            NS_ABORT_MSG_IF(storedSubnetSocket == m_socketSubnetBroadcastAddresses.end() ||
+                                storedSubnetSocket->second.first != unicastSocket,
+                            "AODV subnet broadcast socket does not match interface index");
+            storedSubnetSocket->second.first->Close();
+            m_socketSubnetBroadcastAddresses.erase(storedSubnetSocket);
         }
 
-        Ptr<Ipv4L3Protocol> l3 = m_ipv4->GetObject<Ipv4L3Protocol>();
         if (l3->GetNAddresses(i))
         {
             Ipv4InterfaceAddress iface = l3->GetAddress(i, 0);
@@ -926,7 +958,9 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
             socket->Bind(InetSocketAddress(iface.GetLocal(), AODV_PORT));
             socket->SetAllowBroadcast(true);
             socket->SetIpRecvTtl(true);
-            m_socketAddresses.insert(std::make_pair(socket, iface));
+            auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
+            NS_ABORT_MSG_IF(!inserted,
+                            "AODV unicast socket entry already exists for device " << ifIndex);
 
             // create also a unicast socket
             socket = Socket::CreateSocket(GetObject<Node>(), UdpSocketFactory::GetTypeId());
@@ -936,7 +970,10 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
             socket->Bind(InetSocketAddress(iface.GetBroadcast(), AODV_PORT));
             socket->SetAllowBroadcast(true);
             socket->SetIpRecvTtl(true);
-            m_socketSubnetBroadcastAddresses.insert(std::make_pair(socket, iface));
+            inserted = m_socketSubnetBroadcastAddresses.try_emplace(ifIndex, socket, iface).second;
+            NS_ABORT_MSG_IF(!inserted,
+                            "AODV subnet broadcast socket entry already exists for device "
+                                << ifIndex);
 
             // Add local broadcast record to the routing table
             Ptr<NetDevice> dev =
@@ -972,7 +1009,7 @@ RoutingProtocol::IsMyOwnAddress(Ipv4Address src)
     NS_LOG_FUNCTION(this << src);
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ipv4InterfaceAddress iface = j->second;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (src == iface.GetLocal())
         {
             return true;
@@ -1010,7 +1047,7 @@ RoutingProtocol::LoopbackRoute(const Ipv4Header& hdr, Ptr<NetDevice> oif) const
         // Iterate to find an address on the oif device
         for (j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
         {
-            Ipv4Address addr = j->second.GetLocal();
+            Ipv4Address addr = j->second.second.GetLocal();
             int32_t interface = m_ipv4->GetInterfaceForAddress(addr);
             if (oif == m_ipv4->GetNetDevice(static_cast<uint32_t>(interface)))
             {
@@ -1021,7 +1058,7 @@ RoutingProtocol::LoopbackRoute(const Ipv4Header& hdr, Ptr<NetDevice> oif) const
     }
     else
     {
-        rt->SetSource(j->second.GetLocal());
+        rt->SetSource(j->second.second.GetLocal());
     }
     NS_ASSERT_MSG(rt->GetSource() != Ipv4Address(), "Valid AODV source address not found");
     rt->SetGateway(Ipv4Address("127.0.0.1"));
@@ -1122,8 +1159,8 @@ RoutingProtocol::SendRequest(Ipv4Address dst)
     // Send RREQ as subnet directed broadcast from each interface used by aodv
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
 
         rreqHeader.SetOrigin(iface.GetLocal());
         m_rreqIdCache.IsDuplicate(iface.GetLocal(), m_requestId);
@@ -1201,21 +1238,18 @@ RoutingProtocol::RecvAodv(Ptr<Socket> socket)
     Ptr<Packet> packet = socket->RecvFrom(sourceAddress);
     InetSocketAddress inetSourceAddr = InetSocketAddress::ConvertFrom(sourceAddress);
     Ipv4Address sender = inetSourceAddr.GetIpv4();
-    Ipv4Address receiver;
-
-    if (m_socketAddresses.find(socket) != m_socketAddresses.end())
+    Ptr<NetDevice> device = socket->GetBoundNetDevice();
+    NS_ABORT_MSG_IF(!device, "Received a packet from a socket without a bound device");
+    auto ifIndex = device->GetIfIndex();
+    auto iter = m_socketAddresses.find(ifIndex);
+    if (iter == m_socketAddresses.end() || iter->second.first != socket)
     {
-        receiver = m_socketAddresses[socket].GetLocal();
+        iter = m_socketSubnetBroadcastAddresses.find(ifIndex);
+        NS_ABORT_MSG_IF(iter == m_socketSubnetBroadcastAddresses.end() ||
+                            iter->second.first != socket,
+                        "Received a packet from an unknown socket");
     }
-    else if (m_socketSubnetBroadcastAddresses.find(socket) !=
-             m_socketSubnetBroadcastAddresses.end())
-    {
-        receiver = m_socketSubnetBroadcastAddresses[socket].GetLocal();
-    }
-    else
-    {
-        NS_ASSERT_MSG(false, "Received a packet from an unknown socket");
-    }
+    Ipv4Address receiver = iter->second.second.GetLocal();
     NS_LOG_DEBUG("AODV node " << this << " received a AODV packet from " << sender << " to "
                               << receiver);
 
@@ -1489,8 +1523,8 @@ RoutingProtocol::RecvRequest(Ptr<Packet> p, Ipv4Address receiver, Ipv4Address sr
 
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         Ptr<Packet> packet = Create<Packet>();
         SocketIpTtlTag ttl;
         ttl.SetTtl(tag.GetTtl() - 1);
@@ -1983,8 +2017,8 @@ RoutingProtocol::SendHello()
      */
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         RrepHeader helloHeader(/*prefixSize=*/0,
                                /*hopCount=*/0,
                                /*dst=*/iface.GetLocal(),
@@ -2128,8 +2162,8 @@ RoutingProtocol::SendRerrWhenNoRouteToForward(Ipv4Address dst,
     {
         for (auto i = m_socketAddresses.begin(); i != m_socketAddresses.end(); ++i)
         {
-            Ptr<Socket> socket = i->first;
-            Ipv4InterfaceAddress iface = i->second;
+            Ptr<Socket> socket = i->second.first;
+            Ipv4InterfaceAddress iface = i->second.second;
             NS_ASSERT(socket);
             NS_LOG_LOGIC("Broadcast RERR message from interface " << iface.GetLocal());
             // Send to all-hosts broadcast if on /32 addr, subnet-directed otherwise
@@ -2235,8 +2269,8 @@ RoutingProtocol::FindSocketWithInterfaceAddress(Ipv4InterfaceAddress addr) const
     NS_LOG_FUNCTION(this << addr);
     for (auto j = m_socketAddresses.begin(); j != m_socketAddresses.end(); ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (iface == addr)
         {
             return socket;
@@ -2254,8 +2288,8 @@ RoutingProtocol::FindSubnetBroadcastSocketWithInterfaceAddress(Ipv4InterfaceAddr
          j != m_socketSubnetBroadcastAddresses.end();
          ++j)
     {
-        Ptr<Socket> socket = j->first;
-        Ipv4InterfaceAddress iface = j->second;
+        Ptr<Socket> socket = j->second.first;
+        Ipv4InterfaceAddress iface = j->second.second;
         if (iface == addr)
         {
             return socket;
