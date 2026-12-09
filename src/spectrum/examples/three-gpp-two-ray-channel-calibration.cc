@@ -137,6 +137,8 @@ ComputeEndToEndGain(std::string cond,
     Ptr<ThreeGppSpectrumPropagationLossModel> threeGppSpectrumLossModel =
         CreateObject<ThreeGppSpectrumPropagationLossModel>();
     Ptr<ThreeGppChannelModel> threeGppChannelModel = CreateObject<ThreeGppChannelModel>();
+    // The antennas were used by the channel model of the previous realization
+    aArray->InvalidateChannels();
 
     // Pass the needed pointers between the various spectrum instances
     threeGppSpectrumLossModel->SetAttribute("ChannelModel", PointerValue(threeGppChannelModel));

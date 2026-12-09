@@ -262,13 +262,14 @@ class PhasedArrayModel : public Object
      */
     bool IsChannelOutOfDate(Ptr<const PhasedArrayModel> antennaB) const;
 
-  protected:
     /**
-     * After changing the antenna settings, InvalidateChannels() should be called to mark
-     * up-to-date channels as out-of-date
+     * Mark the channels of this antenna as out-of-date. It is called after a change
+     * of the antenna settings, and must be called before a new channel model
+     * generates the channels of an antenna used by another channel model.
      */
     void InvalidateChannels() const;
 
+  protected:
     ComplexVector m_beamformingVector;  //!< the beamforming vector in use
     Ptr<AntennaModel> m_antennaElement; //!< the model of the antenna element in use
     bool m_isBfVectorValid;             //!< ensures the validity of the beamforming vector
