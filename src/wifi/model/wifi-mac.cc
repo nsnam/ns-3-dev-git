@@ -1924,10 +1924,10 @@ WifiMac::Enqueue(Ptr<Packet> packet, Mac48Address to, Mac48Address from, uint8_t
     Enqueue(Create<WifiMpdu>(packet, hdr), to, from);
 }
 
-void
+Ptr<WifiMpdu>
 WifiMac::EnqueueMgt(const WifiMacHeader& macHdr,
                     const std::list<std::reference_wrapper<const Header>>& headers,
-                    uint8_t linkId)
+                    linkId_t linkId)
 {
     NS_LOG_FUNCTION(this << macHdr << linkId);
 
@@ -1958,6 +1958,8 @@ WifiMac::EnqueueMgt(const WifiMacHeader& macHdr,
     {
         GetQosTxop(AC_VO)->Queue(mpdu);
     }
+
+    return mpdu;
 }
 
 void

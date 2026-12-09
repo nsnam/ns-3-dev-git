@@ -464,10 +464,11 @@ class WIFI_EXPORT WifiMac : public Object
      * @param macHdr the MAC header
      * @param headers a sorted list of headers to serialize in the body of the management frame
      * @param linkId the ID of the link on which the management frame has to be sent
+     * @return the MPDU carrying the management frame
      */
-    void EnqueueMgt(const WifiMacHeader& macHdr,
-                    const std::list<std::reference_wrapper<const Header>>& headers,
-                    uint8_t linkId);
+    Ptr<WifiMpdu> EnqueueMgt(const WifiMacHeader& macHdr,
+                             const std::list<std::reference_wrapper<const Header>>& headers,
+                             linkId_t linkId);
 
     /**
      * @return if this MAC supports sending from arbitrary address.
