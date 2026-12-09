@@ -16,6 +16,7 @@
 #include "ns3/event-id.h"
 #include "ns3/nstime.h"
 #include "ns3/ptr.h"
+#include "ns3/wifi-export.h"
 
 #include <functional>
 #include <list>
@@ -79,7 +80,7 @@ enum class BackoffStatus : uint8_t
  * Once the BackoffMonitor is enabled, we start tracking the status of the backoff counter the first
  * time a new backoff value is generated.
  */
-class BackoffMonitor
+class WIFI_EXPORT BackoffMonitor
 {
   public:
     ~BackoffMonitor();
@@ -267,7 +268,7 @@ class BackoffMonitor
  * @param status the backoff status
  * @returns a reference to the stream
  */
-std::ostream& operator<<(std::ostream& os, BackoffStatus status);
+WIFI_EXPORT std::ostream& operator<<(std::ostream& os, BackoffStatus status);
 
 } // namespace ns3
 
