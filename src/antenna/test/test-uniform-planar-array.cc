@@ -8,6 +8,7 @@
 #include "iostream"
 #include "sstream"
 #include "string"
+#include "vector"
 
 #include "ns3/double.h"
 #include "ns3/isotropic-antenna-model.h"
@@ -279,6 +280,83 @@ UpdateOnChangeTestCase::DoRun()
 /**
  * @ingroup antenna-tests
  *
+ * @brief Test the out-of-date flags of the channels of many antennas: a new
+ * antenna has all its channels out of date, also after its configuration, the
+ * flag of a pair is consumed once, and InvalidateChannels() or a change of the
+ * settings marks the channels of the antenna out of date again, but not those
+ * of other pairs.
+ */
+class ManyAntennasOutOfDateTestCase : public TestCase
+{
+  public:
+    ManyAntennasOutOfDateTestCase()
+        : TestCase("Check the channel out-of-date flags of many antennas")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ManyAntennasOutOfDateTestCase::DoRun()
+{
+    constexpr uint32_t numAntennas = 5000;
+    std::vector<Ptr<UniformPlanarArray>> ants;
+    ants.reserve(numAntennas);
+    for (uint32_t i = 0; i < numAntennas; i++)
+    {
+        auto ant = CreateObject<UniformPlanarArray>();
+        ant->SetAttribute("NumRows", UintegerValue(2));
+        ant->SetAttribute("NumColumns", UintegerValue(2));
+        ant->SetAttribute("AntennaVerticalSpacing", DoubleValue(0.6));
+        ant->SetAttribute("AntennaHorizontalSpacing", DoubleValue(0.6));
+        ant->SetAttribute("BearingAngle", DoubleValue(DegreesToRadians(10)));
+        ant->SetAttribute("DowntiltAngle", DoubleValue(DegreesToRadians(5)));
+        ants.push_back(ant);
+    }
+
+    for (uint32_t i = 1; i < numAntennas; i++)
+    {
+        NS_TEST_ASSERT_MSG_EQ(ants[0]->IsChannelOutOfDate(ants[i]),
+                              true,
+                              "The channel of a new pair should be out of date");
+        NS_TEST_ASSERT_MSG_EQ(ants[i]->IsChannelOutOfDate(ants[0]),
+                              false,
+                              "The flag of a pair should be consumed");
+    }
+    const uint32_t last = numAntennas - 1;
+    NS_TEST_ASSERT_MSG_EQ(ants[1]->IsChannelOutOfDate(ants[last]),
+                          true,
+                          "Consuming the pairs of an antenna should not affect other pairs");
+    NS_TEST_ASSERT_MSG_EQ(ants[last]->IsChannelOutOfDate(ants[1]),
+                          false,
+                          "The flag of a pair should be consumed");
+
+    ants[0]->InvalidateChannels();
+    for (uint32_t i = 1; i < numAntennas; i++)
+    {
+        NS_TEST_ASSERT_MSG_EQ(ants[i]->IsChannelOutOfDate(ants[0]),
+                              true,
+                              "InvalidateChannels() should mark every channel of the antenna");
+    }
+    NS_TEST_ASSERT_MSG_EQ(ants[1]->IsChannelOutOfDate(ants[last]),
+                          false,
+                          "InvalidateChannels() should not mark the channels of other antennas");
+
+    // A change of the settings after a consume marks the channels again
+    ants[last]->SetAlpha(DegreesToRadians(20));
+    NS_TEST_ASSERT_MSG_EQ(ants[1]->IsChannelOutOfDate(ants[last]),
+                          true,
+                          "A change of the settings should mark the channels of the antenna");
+    NS_TEST_ASSERT_MSG_EQ(ants[0]->IsChannelOutOfDate(ants[last]),
+                          true,
+                          "A change of the settings should mark the channels of the antenna");
+}
+
+/**
+ * @ingroup antenna-tests
+ *
  * @brief UniformPlanarArray Test Suite
  */
 class UniformPlanarArrayTestSuite : public TestSuite
@@ -465,6 +543,7 @@ UniformPlanarArrayTestSuite::UniformPlanarArrayTestSuite()
                                            "Test IsChannelOutOfDate() and InvalidateChannels() for "
                                            "UniformPlanarArray with 3GPP antenna element"),
                 TestCase::Duration::QUICK);
+    AddTestCase(new ManyAntennasOutOfDateTestCase(), TestCase::Duration::QUICK);
 }
 
 static UniformPlanarArrayTestSuite staticUniformPlanarArrayTestSuiteInstance;
