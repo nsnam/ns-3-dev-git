@@ -962,8 +962,10 @@ HtFrameExchangeManager::TransmissionSucceeded()
 {
     NS_LOG_DEBUG(this);
 
+    UpdateTxNav();
+
     if (m_edca && m_edca->GetTxopLimit(m_linkId).IsZero() && GetBar(m_edca->GetAccessCategory()) &&
-        (m_txNav > Simulator::Now() + m_phy->GetSifs()))
+        (GetTxNav() > Simulator::Now() + m_phy->GetSifs()))
     {
         // A TXOP limit of 0 indicates that the TXOP holder may transmit or cause to
         // be transmitted (as responses) the following within the current TXOP:
@@ -1218,6 +1220,7 @@ HtFrameExchangeManager::ProtectionCompleted()
         }
         else
         {
+            NotifyProtectionCompleted();
             Simulator::Schedule(m_phy->GetSifs(), &HtFrameExchangeManager::SendPsdu, this);
         }
         return;
@@ -1477,7 +1480,7 @@ HtFrameExchangeManager::ForwardPsduDown(Ptr<const WifiPsdu> psdu, WifiTxVector& 
     }
 
     const auto txDuration = WifiPhy::CalculateTxDuration(psdu, txVector, m_phy->GetPhyBand());
-    SetTxNav(*psdu->begin(), txDuration);
+    SetTxNavIfAcked(*psdu->begin(), txDuration);
 
     const auto& hdr = psdu->GetHeader(0);
     // if this is an Ack or BlockAck sent to acknowledge a frame in response to a PS-Poll that we

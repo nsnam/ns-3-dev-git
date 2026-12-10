@@ -141,6 +141,7 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
     void ReceivedMacHdr(const WifiMacHeader& macHdr,
                         const WifiTxVector& txVector,
                         Time psduDuration) override;
+    void NotifyProtectionCompleted() override;
 
     /**
      * Request the FrameExchangeManager to start a frame exchange sequence by using the EDCAF
@@ -202,6 +203,24 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
      */
     virtual void ClearTxopHolderIfNeeded();
 
+    /**
+     * Record the value the TXNAV will be set to if the transmission of the given MPDU is
+     * successful. The TXNAV is actually set to this value by calling the UpdateTxNav function.
+     *
+     * @param mpdu the MPDU being sent
+     * @param txDuration the TX duration of the MPDU
+     */
+    void SetTxNavIfAcked(Ptr<const WifiMpdu> mpdu, const Time& txDuration);
+
+    /**
+     * This method is called to update the TXNAV to the recorded value when a transmission made by a
+     * TXOP holder is successful.
+     */
+    void UpdateTxNav();
+
+    /// @return the TXNAV
+    Time GetTxNav() const;
+
     Ptr<QosTxop> m_edca;                      //!< the EDCAF that gained channel access
     std::optional<Mac48Address> m_txopHolder; //!< MAC address of the TXOP holder
     bool m_setQosQueueSize;                   /**< whether to set the Queue Size subfield of the
@@ -232,6 +251,9 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
     bool m_pifsRecovery;         //!< true if performing a PIFS recovery after failure
     EventId m_pifsRecoveryEvent; //!< event associated with an attempt of PIFS recovery
     Ptr<Txop> m_edcaBackingOff;  //!< channel access function that invoked backoff during TXOP
+    Time m_txNav;                //!< the TXNAV timer
+    std::optional<Time> m_txNavIfAcked; //!< the value the TXNAV timer must be set to
+                                        //!< when the transmitted frame is acknowledged
 };
 
 } // namespace ns3

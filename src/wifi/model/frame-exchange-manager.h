@@ -386,6 +386,12 @@ class WIFI_EXPORT FrameExchangeManager : public Object
     virtual void ProtectionCompleted();
 
     /**
+     * Notify all the parent and child classes that a frame exchange carried out as a protection
+     * mechanism has completed successfully.
+     */
+    virtual void NotifyProtectionCompleted();
+
+    /**
      * Update the NAV, if needed, based on the Duration/ID of the given MAC header and the given
      * surplus.
      *
@@ -402,17 +408,6 @@ class WIFI_EXPORT FrameExchangeManager : public Object
      * Reset the NAV upon expiration of the NAV reset timer.
      */
     virtual void NavResetTimeout();
-
-    /**
-     * Set the TXNAV upon sending an MPDU.
-     *
-     * @param mpdu the MPDU being sent
-     * @param txDuration the TX duration of the MPDU
-     */
-    void SetTxNav(Ptr<const WifiMpdu> mpdu, const Time& txDuration);
-
-    /// Reset the TXNAV
-    void ResetTxNav();
 
     /**
      * This method is called when the reception of a PSDU fails.
@@ -573,7 +568,6 @@ class WIFI_EXPORT FrameExchangeManager : public Object
     Mac48Address m_self;                              //!< the MAC address of this device
     Mac48Address m_bssid;                             //!< BSSID address (Mac48Address)
     Time m_navEnd;                                    //!< NAV expiration time
-    Time m_txNav;                                     //!< the TXNAV timer
     std::set<Mac48Address> m_sentRtsTo; //!< the STA(s) which we sent an RTS to (waiting for CTS)
     std::set<Mac48Address>
         m_sentFrameTo; //!< the STA(s) to which we sent a frame requesting a response

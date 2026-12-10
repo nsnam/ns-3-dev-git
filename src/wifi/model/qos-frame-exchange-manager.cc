@@ -123,7 +123,8 @@ QosFrameExchangeManager::SendCfEndIfNeeded()
         NS_LOG_DEBUG("Send CF-End frame");
         ForwardMpduDown(mpdu, cfEndTxVector);
         Simulator::Schedule(txDuration, &QosFrameExchangeManager::NotifyChannelReleased, this);
-        ResetTxNav();
+        SetTxNavIfAcked(mpdu, txDuration);
+        UpdateTxNav();
         return true;
     }
 
@@ -629,7 +630,23 @@ QosFrameExchangeManager::ForwardMpduDown(Ptr<WifiMpdu> mpdu, WifiTxVector& txVec
             m_mac->GetQosTxop(tid)->GetQosQueueSize(tid,
                                                     mpdu->GetOriginal()->GetHeader().GetAddr1()));
     }
+
+    const auto txDuration =
+        WifiPhy::CalculateTxDuration(mpdu->GetSize(), txVector, m_phy->GetPhyBand());
+    SetTxNavIfAcked(mpdu, txDuration);
+
     FrameExchangeManager::ForwardMpduDown(mpdu, txVector);
+}
+
+void
+QosFrameExchangeManager::NotifyProtectionCompleted()
+{
+    NS_LOG_FUNCTION(this);
+
+    // A frame exchange has been completed successfully
+    UpdateTxNav();
+
+    FrameExchangeManager::NotifyProtectionCompleted();
 }
 
 void
@@ -643,6 +660,8 @@ QosFrameExchangeManager::TransmissionSucceeded()
         FrameExchangeManager::TransmissionSucceeded();
         return;
     }
+
+    UpdateTxNav();
 
     if (m_edca->GetTxopLimit(m_linkId).IsStrictlyPositive() &&
         m_edca->GetRemainingTxop(m_linkId) > m_phy->GetSifs())
@@ -732,8 +751,6 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
     }
     m_initialFrame = false;
     m_sentFrameTo.clear();
-    // reset TXNAV because transmission failed
-    ResetTxNav();
 }
 
 void
@@ -749,6 +766,39 @@ QosFrameExchangeManager::NotifyChannelReleased()
         m_dcf = nullptr;
     }
     FrameExchangeManager::NotifyChannelReleased();
+}
+
+void
+QosFrameExchangeManager::SetTxNavIfAcked(Ptr<const WifiMpdu> mpdu, const Time& txDuration)
+{
+    // The TXNAV timer is a single timer, shared by the EDCAFs within a STA, that is initialized
+    // with the duration from the Duration/ID field in the frame most recently successfully
+    // transmitted by the TXOP holder, except for PS-Poll frames. The TXNAV timer begins counting
+    // down from the end of the transmission of the PPDU containing that frame.
+    // (Sec.10.23.2.2 IEEE 802.11-2024)
+    if (const auto& hdr = mpdu->GetHeader(); (m_dcf || m_edca) && !hdr.IsPsPoll())
+    {
+        const auto txNav = Simulator::Now() + txDuration + hdr.GetDuration();
+        // CF-End resets the TXNAV, too
+        m_txNavIfAcked = hdr.IsCfEnd() ? txNav : Max(m_txNav, txNav);
+    }
+}
+
+void
+QosFrameExchangeManager::UpdateTxNav()
+{
+    if (m_txNavIfAcked)
+    {
+        m_txNav = *m_txNavIfAcked;
+        NS_LOG_DEBUG("TXNAV set to " << m_txNav);
+        m_txNavIfAcked.reset();
+    }
+}
+
+Time
+QosFrameExchangeManager::GetTxNav() const
+{
+    return m_txNav;
 }
 
 void

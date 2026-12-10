@@ -1291,7 +1291,7 @@ EhtFrameExchangeManager::NotifyChannelReleased()
         // PHY RX start delay before switching back to listening operation (in this case, this
         // function is called a SIFS after the last frame in the TXOP)
         Time delay{0};
-        if (const auto remTxNav = m_txNav - Simulator::Now(); remTxNav.IsStrictlyPositive())
+        if (const auto remTxNav = GetTxNav() - Simulator::Now(); remTxNav.IsStrictlyPositive())
         {
             delay = Min(m_phy->GetSlot() + EMLSR_RX_PHY_START_DELAY, remTxNav);
         }

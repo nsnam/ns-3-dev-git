@@ -51,7 +51,6 @@ FrameExchangeManager::GetTypeId()
 
 FrameExchangeManager::FrameExchangeManager()
     : m_navEnd(0),
-      m_txNav(0),
       m_linkId(0),
       m_allowedWidth{0},
       m_promisc(false),
@@ -557,8 +556,15 @@ FrameExchangeManager::ProtectionCompleted()
     }
     else
     {
+        NotifyProtectionCompleted();
         Simulator::Schedule(m_phy->GetSifs(), &FrameExchangeManager::SendMpdu, this);
     }
+}
+
+void
+FrameExchangeManager::NotifyProtectionCompleted()
+{
+    // nothing to do in the base class
 }
 
 const std::set<Mac48Address>&
@@ -695,7 +701,6 @@ FrameExchangeManager::ForwardMpduDown(Ptr<WifiMpdu> mpdu, WifiTxVector& txVector
     FinalizeMacHeader(psdu);
     m_allowedWidth = std::min(m_allowedWidth, txVector.GetChannelWidth());
     const auto txDuration = WifiPhy::CalculateTxDuration(psdu, txVector, m_phy->GetPhyBand());
-    SetTxNav(mpdu, txDuration);
 
     const auto& hdr = psdu->GetHeader(0);
     // if this is an Ack sent to acknowledge a frame in response to a PS-Poll that we
@@ -1137,8 +1142,6 @@ FrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         m_dcf->UpdateFailedCw(m_linkId);
     }
     m_sentFrameTo.clear();
-    // reset TXNAV because transmission failed
-    ResetTxNav();
     // A non-QoS station always releases the channel upon a transmission failure
     NotifyChannelReleased();
 }
@@ -1535,29 +1538,6 @@ FrameExchangeManager::NavResetTimeout()
     NS_LOG_FUNCTION(this);
     m_navEnd = Simulator::Now();
     m_channelAccessManager->NotifyNavResetNow(Seconds(0));
-}
-
-void
-FrameExchangeManager::SetTxNav(Ptr<const WifiMpdu> mpdu, const Time& txDuration)
-{
-    // The TXNAV timer is a single timer, shared by the EDCAFs within a STA, that is initialized
-    // with the duration from the Duration/ID field in the frame most recently successfully
-    // transmitted by the TXOP holder, except for PS-Poll frames. The TXNAV timer begins counting
-    // down from the end of the transmission of the PPDU containing that frame.
-    // (Sec.10.23.2.2 IEEE 802.11-2020)
-    if (!mpdu->GetHeader().IsPsPoll())
-    {
-        const auto txNav = Simulator::Now() + txDuration + mpdu->GetHeader().GetDuration();
-        NS_LOG_DEBUG("Setting TXNAV to " << txNav.As(Time::S));
-        m_txNav = Max(m_txNav, txNav);
-    }
-}
-
-void
-FrameExchangeManager::ResetTxNav()
-{
-    NS_LOG_FUNCTION(this);
-    m_txNav = Simulator::Now();
 }
 
 bool
