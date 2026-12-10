@@ -223,8 +223,6 @@ QosFrameExchangeManager::StartTransmission()
     {
         NS_ASSERT(m_edca->GetTxopLimit(m_linkId).IsStrictlyPositive());
         NS_ASSERT(m_edca->GetTxopStartTime(m_linkId));
-        NS_ASSERT(!m_pifsRecovery);
-        NS_ASSERT(!m_initialFrame);
 
         // clear the member variable
         m_edcaBackingOff = nullptr;
@@ -697,18 +695,16 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
         return;
     }
 
-    if (m_initialFrame)
-    {
-        // The backoff procedure shall be invoked by an EDCAF when the transmission
-        // of an MPDU in the initial PPDU of a TXOP fails (Sec. 10.22.2.2 of 802.11-2016)
-        NS_LOG_DEBUG("TX of the initial frame of a TXOP failed: terminate TXOP");
-        if (!forceCurrentCw)
-        {
-            m_edca->UpdateFailedCw(m_linkId);
-        }
-        NotifyChannelReleased();
-    }
-    else
+    const auto now = Simulator::Now();
+    const auto pifs = m_phy->GetPifs();
+
+    // If the transmission by the TXOP holder of an MPDU in a non-initial PPDU of a TXOP failed, the
+    // STA can perform either a PIFS recovery, as described in 10.23.2.8, perform a backoff as
+    // described in item i) above, or wait for the TXNAV timer to expire and invoke the backoff
+    // procedure per item b) above. How it chooses among these options is implementation dependent.
+    // (Sec. 10.23.2.2 of 802.11-2024)
+    if (!m_initialFrame && m_edca->GetTxopLimit(m_linkId).IsStrictlyPositive() &&
+        !m_protectSingleExchange && (m_txNav > now + pifs))
     {
         // some STA(s) did not respond, they are no longer protected
         for (const auto& address : m_txTimer.GetStasExpectedToRespond())
@@ -717,16 +713,25 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
             m_protectedStas.erase(address);
         }
 
-        // A STA can perform a PIFS recovery or perform a backoff as a response to
-        // transmission failure within a TXOP. How it chooses between these two is
-        // implementation dependent. (Sec. 10.22.2.2 of 802.11-2016)
         if (m_pifsRecovery)
         {
-            // we can continue the TXOP if the carrier sense mechanism indicates that
-            // the medium is idle in a PIFS
+            // After a valid response to the initial frame of a TXOP, if the Duration/ID field is
+            // set for multiple frame exchange sequences and there is a subsequent transmission
+            // failure, the corresponding channel access function may transmit after the CS
+            // mechanism (see 10.3.2.1) indicates that the medium is idle at the TxPIFS slot
+            // boundary provided that the duration of that transmission plus the duration of any
+            // expected acknowledgment and applicable IFS is less than the remaining TXNAV timer
+            // value (Sec. 10.23.2.8 of 802.1--2024)
             NS_LOG_DEBUG("TX of a non-initial frame of a TXOP failed: perform PIFS recovery");
+            const auto& lastIdleMap = m_mac->GetChannelAccessManager(m_linkId)->GetLastIdleMap();
+            NS_ASSERT(lastIdleMap.contains(WIFI_CHANLIST_PRIMARY));
+            // we can wait for less than a PIFS if the primary20 channel has been idle for some time
+            const auto idleTime = (lastIdleMap.at(WIFI_CHANLIST_PRIMARY).End() >= now)
+                                      ? now - lastIdleMap.at(WIFI_CHANLIST_PRIMARY).Begin()
+                                      : Time{0};
+
             NS_ASSERT(!m_pifsRecoveryEvent.IsPending());
-            m_pifsRecoveryEvent = Simulator::Schedule(m_phy->GetPifs(),
+            m_pifsRecoveryEvent = Simulator::Schedule(Max(pifs - idleTime, Time{0}),
                                                       &QosFrameExchangeManager::PifsRecovery,
                                                       this,
                                                       forceCurrentCw);
@@ -746,6 +751,17 @@ QosFrameExchangeManager::TransmissionFailed(bool forceCurrentCw)
             m_edcaBackingOff = m_edca;
             m_edca = nullptr;
         }
+    }
+    else
+    {
+        // The backoff procedure shall be invoked by an EDCAF when the transmission
+        // of an MPDU in the initial PPDU of a TXOP fails (Sec. 10.23.2.2 of 802.11-2024)
+        NS_LOG_DEBUG("TX of the initial frame of a TXOP failed: terminate TXOP");
+        if (!forceCurrentCw)
+        {
+            m_edca->UpdateFailedCw(m_linkId);
+        }
+        NotifyChannelReleased();
     }
     m_initialFrame = false;
     m_sentFrameTo.clear();

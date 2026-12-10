@@ -263,6 +263,11 @@ class WIFI_EXPORT ChannelAccessManager : public Object
     MHz_u GetLargestIdlePrimaryChannel(Time interval, Time end);
 
     /**
+     * @return the last idle start and end time for each channel type
+     */
+    const std::map<WifiChannelListType, TimeSpan>& GetLastIdleMap();
+
+    /**
      * @param indices a set of indices (starting at 0) specifying the 20 MHz channels to test
      * @return true if per-20 MHz CCA indicates busy for at least one of the
      *         specified 20 MHz channels, false otherwise

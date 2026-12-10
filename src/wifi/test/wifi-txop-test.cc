@@ -75,10 +75,9 @@ class WifiTxopTest : public TestCase
         bool protectSingleExchange; //!< whether the Duration/ID field in frames establishing
                                     //!< protection only covers the immediate frame exchange instead
                                     //!< of rest of the TXOP limit
-        Time singleExchangeProtectionBuffer; //!< whether the NAV duration should be extended by a
-                                             //!< PIFS after the frame exchange when protection only
-                                             //!< covers the immediate frame exchange instead of
-                                             //!< rest of the TXOP limit
+        Time singleExchangeProtectionSurplus; //!< additional time to protect beyond end of the
+                                              //!< immediate frame exchange in case of non-zero TXOP
+                                              //!< limit when a single frame exchange is protected
     };
 
     /**
@@ -165,7 +164,7 @@ class WifiTxopTest : public TestCase
     bool m_lengthBasedRtsCtsThresh;         ///< @copydoc Params::lengthBasedRtsCtsThresh
     bool m_protectedIfResponded;            ///< @copydoc Params::protectedIfResponded
     bool m_protectSingleExchange;           ///< @copydoc Params::protectSingleExchange
-    Time m_singleExchangeProtectionSurplus; ///< @copydoc Params::singleExchangeProtectionBuffer
+    Time m_singleExchangeProtectionSurplus; ///< @copydoc Params::singleExchangeProtectionSurplus
     Ptr<ListErrorModel> m_apErrorModel;     ///< error model to install on the AP
     Ptr<ListErrorModel> m_staErrorModel;    ///< error model to install on a STA
     bool m_apCorrupted;  ///< whether the frame to be corrupted by the AP has been corrupted
@@ -182,8 +181,8 @@ WifiTxopTest::WifiTxopTest(const WifiTxopTest::Params& params)
                " lengthBasedRtsCtsThresh=" + std::to_string(params.lengthBasedRtsCtsThresh) +
                " protectedIfResponded=" + std::to_string(params.protectedIfResponded) +
                " protectSingleExchange=" + std::to_string(params.protectSingleExchange) +
-               " singleExchangeProtectionBuffer=" +
-               std::to_string(params.singleExchangeProtectionBuffer.GetMicroSeconds()) + "us"),
+               " singleExchangeProtectionSurplus=" +
+               std::to_string(params.singleExchangeProtectionSurplus.GetMicroSeconds()) + "us"),
       m_nStations(3),
       m_apTxopLimit(MicroSeconds(4768)),
       m_staAifsn(4),
@@ -201,7 +200,7 @@ WifiTxopTest::WifiTxopTest(const WifiTxopTest::Params& params)
       m_lengthBasedRtsCtsThresh(params.lengthBasedRtsCtsThresh),
       m_protectedIfResponded(params.protectedIfResponded),
       m_protectSingleExchange(params.protectSingleExchange),
-      m_singleExchangeProtectionSurplus(params.singleExchangeProtectionBuffer),
+      m_singleExchangeProtectionSurplus(params.singleExchangeProtectionSurplus),
       m_apErrorModel(CreateObject<ListErrorModel>()),
       m_staErrorModel(CreateObject<ListErrorModel>()),
       m_apCorrupted(false),
@@ -766,11 +765,9 @@ WifiTxopTest::CheckResults()
            WifiPhy::CalculatePhyPreambleAndHeaderDuration(ackTxVector); // AckTimeout
     tStart = m_txPsdus[5].txStart;
 
-    if (m_pifsRecovery)
+    if (m_pifsRecovery && !m_protectSingleExchange)
     {
-        NS_TEST_EXPECT_MSG_EQ(tEnd + sifs + slot,
-                              tStart,
-                              "Second frame must have been sent after a PIFS");
+        NS_TEST_EXPECT_MSG_EQ(tEnd, tStart, "Second frame must have been at ack timeout");
     }
     else
     {
@@ -1464,11 +1461,11 @@ WifiTxopTestSuite::WifiTxopTestSuite()
                     {
                         for (const auto protectSingleExchange : {false, true})
                         {
-                            for (const auto& singleExchangeProtectionBuffer :
+                            for (const auto& singleExchangeProtectionSurplus :
                                  {Time(), MicroSeconds(25) /* PIFS */})
                             {
                                 if (!protectSingleExchange &&
-                                    singleExchangeProtectionBuffer.IsStrictlyPositive())
+                                    singleExchangeProtectionSurplus.IsStrictlyPositive())
                                 {
                                     continue;
                                 }
@@ -1479,8 +1476,8 @@ WifiTxopTestSuite::WifiTxopTestSuite()
                                                 .lengthBasedRtsCtsThresh = lengthBasedRtsCtsThresh,
                                                 .protectedIfResponded = protectedIfResponded,
                                                 .protectSingleExchange = protectSingleExchange,
-                                                .singleExchangeProtectionBuffer =
-                                                    singleExchangeProtectionBuffer,
+                                                .singleExchangeProtectionSurplus =
+                                                    singleExchangeProtectionSurplus,
                                             }),
                                             TestCase::Duration::QUICK);
                             }

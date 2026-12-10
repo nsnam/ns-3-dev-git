@@ -1052,6 +1052,13 @@ ChannelAccessManager::GetLargestIdlePrimaryChannel(Time interval, Time end)
     return width;
 }
 
+const std::map<WifiChannelListType, TimeSpan>&
+ChannelAccessManager::GetLastIdleMap()
+{
+    UpdateLastIdlePeriod();
+    return m_lastIdle;
+}
+
 bool
 ChannelAccessManager::GetPer20MHzBusy(const std::set<uint8_t>& indices) const
 {
@@ -1389,7 +1396,7 @@ void
 ChannelAccessManager::NotifyAckTimeoutStartNow(Time duration)
 {
     NS_LOG_FUNCTION(this << duration);
-    NS_ASSERT(m_lastAckTimeoutEnd < Simulator::Now());
+    NS_ASSERT(m_lastAckTimeoutEnd <= Simulator::Now());
     m_lastAckTimeoutEnd = Simulator::Now() + duration;
 }
 
