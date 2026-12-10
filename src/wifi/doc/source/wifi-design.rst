@@ -1089,38 +1089,50 @@ The backoff procedure of DCF is described in section 10.3.4.3 of [ieee80211-2016
    type Data, Management, or Control with subtype PS-Poll, even if no
    additional transmissions are currently queued.”
 
-The EDCA backoff procedure is slightly different than the DCF backoff procedure
-and is described in section 10.22.2.2 of [ieee80211-2016]_. The backoff procedure
-shall be invoked by an EDCAF when any of the following events occur:
+Section 10.23.2.2 of [ieee80211-2024]_ describes the EDCA backoff procedure.
+Examples of events that trigger backoff include:
 
-*  a frame is "queued for transmission such that one of the transmit queues
-   associated with that AC has now become non-empty and any other transmit queues
-   associated with that AC are empty; the medium is busy on the primary channel"
-*  "The transmission of the MPDU in the final PPDU transmitted by the TXOP holder
-   during the TXOP for that AC has completed and the TXNAV timer has expired, and
-   the AC was a primary AC"
-*  "The transmission of an MPDU in the initial PPDU of a TXOP fails [..] and the
-   AC was a primary AC"
-*  "The transmission attempt collides internally with another EDCAF of an AC that
-   has higher priority"
-*  (optionally) "The transmission by the TXOP holder of an MPDU in a non-initial
-   PPDU of a TXOP fails"
+*  the first frame for an AC is queued while the primary channel is busy
+*  the final transmission for a primary AC in a TXOP completes and TXNAV expires
+*  the initial PPDU of a TXOP for a primary AC fails
+*  the EDCAF loses an internal collision to a higher-priority EDCAF
 
-Additionally, section 10.22.2.4 of [ieee80211-2016]_ introduces the notion of
-slot boundary, which basically occurs following SIFS + AIFSN * slotTime of idle
-medium after the last busy medium that was the result of a reception of a frame
-with a correct FCS or following EIFS - DIFS + AIFSN * slotTime + SIFS of idle
-medium after the last indicated busy medium that was the result of a frame reception
-that has resulted in FCS error, or following a slotTime of idle medium occurring
-immediately after any of these conditions.
+After a failure in a non-initial PPDU, an implementation can attempt PIFS recovery, invoke backoff,
+or wait for TXNAV to expire before invoking backoff (see also section 10.23.2.8 of
+[ieee80211-2024]_). In |ns3|, a successful protection exchange satisfies the initial
+exchange requirement, so a failure of the following data transmission can be eligible for PIFS
+recovery.
+
+The ``QosFrameExchangeManager`` attempts PIFS recovery when all of the following hold:
+
+*  a non-initial transmission fails and the TXOP limit is non-zero
+*  ``PifsRecovery`` is enabled (the default) and ``ProtectSingleExchange`` is disabled
+*  TXNAV expires strictly later than ``now + PIFS``
+
+If the PHY is busy, the frame exchange manager waits until the medium is expected to become idle
+and rechecks eligibility. It credits any time the primary 20 MHz channel has already been idle
+toward the PIFS. At the recovery check, both physical carrier sense (CCA) and virtual carrier
+sense (NAV) must indicate that the medium was idle over the preceding PIFS. If the check fails,
+the TXOP ends. With ``PifsRecovery`` disabled and the other conditions satisfied, the EDCAF
+invokes backoff and may resume the TXOP when it regains access.
+
+The EDCAFs on a link share one TXNAV timer. The frame exchange manager computes a candidate
+deadline from the end of the transmitted PPDU plus its Duration/ID value, excluding PS-Poll
+frames. It commits the candidate after a successful frame exchange, including a successful
+protection exchange. A failed transmission leaves the existing deadline in place. A successful
+transmission can extend the deadline, and transmitting CF-End sets it to the end of that frame.
+
+Section 10.23.2.4 of [ieee80211-2024]_ describes EDCA slot boundaries. After receiving a frame
+with a correct FCS, the first boundary follows SIFS + AIFSN * slotTime of idle medium. After
+receiving a frame with an FCS error, it follows EIFS - DIFS + AIFSN * slotTime + SIFS of idle
+medium. Subsequent boundaries occur one slot time apart while the medium remains idle.
 
 On these specific slot boundaries, each EDCAF shall make a determination to perform
 one and only one of the following functions:
 
 *  Decrement the backoff timer.
 *  Initiate the transmission of a frame exchange sequence.
-*  Invoke the backoff procedure due to choosing not to transmit (to be included
-   in the version of the standard following IEEE 802.11-2020)
+*  Invoke the backoff procedure due to choosing not to transmit.
 *  Invoke the backoff procedure due to an internal collision.
 *  Do nothing.
 
@@ -1192,6 +1204,13 @@ they handle. For instance, the ``FrameExchangeManager`` base class has a **Prote
 attribute to enable/disable RTS/CTS protection for stations that have already responded to a
 frame requiring acknowledgment in the same TXOP, even if such frame had not been protected by
 RTS/CTS.
+
+The ``QosFrameExchangeManager`` attribute **KeepProtectedIfNotResponded** controls whether an
+already protected station retains its protection after a missed response when the TXOP continues
+through PIFS recovery or backoff. It defaults to true, so the station can be sent another frame
+within the TXOP without a new protection exchange. Set it to false to restore the previous
+behavior of removing protection on a missed response. EMLSR clients whose expected response was
+missed follow the rules in :ref:`sec-trans-delay`.
 
 .. _wifi-mu-ack-sequences:
 
