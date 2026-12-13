@@ -9,26 +9,19 @@
   interruptible: true
 
 # Clang-format
-.check-style-clang-format:
+check-style-clang-format:
   extends: .code-linting-base
   image: ubuntu:rolling
   before_script:
     - apt update
     - DEBIAN_FRONTEND=noninteractive apt install -y
-      python3
-      clang-format-$CLANG_FORMAT_VERSION
+      python3 $CLANG_FORMAT
   script:
     - python3 utils/check-style-clang-format.py --verbose .
-
-check-style-clang-format-22:
-  extends: .check-style-clang-format
-  variables:
-    CLANG_FORMAT_VERSION: 22
-
-check-style-clang-format-20:
-  extends: .check-style-clang-format
-  variables:
-    CLANG_FORMAT_VERSION: 20
+  parallel:
+    matrix:
+      - CLANG_FORMAT: clang-format-20
+      - CLANG_FORMAT: clang-format-22
 
 # Clang-tidy
 .clang-tidy-22:
