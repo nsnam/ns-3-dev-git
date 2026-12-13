@@ -910,6 +910,70 @@ class AodvLifetimeOverflowTest : public TestCase
 /**
  * @ingroup aodv-test
  *
+ * @brief Verify NotifyInterfaceDown preserves loopback route and handles repeated calls.
+ */
+class AodvInterfaceDownTest : public TestCase
+{
+  public:
+    /**
+     * @ingroup aodv-test
+     *
+     * @brief Verify NotifyInterfaceDown preserves loopback route and handles repeated calls.
+     */
+    AodvInterfaceDownTest()
+        : TestCase("Check NotifyInterfaceDown preserves loopback route and is idempotent")
+    {
+    }
+
+    void DoRun() override
+    {
+        NodeContainer nodes;
+        nodes.Create(1);
+
+        SimpleNetDeviceHelper devHelper;
+        NetDeviceContainer devices = devHelper.Install(nodes);
+
+        AodvHelper aodv;
+        InternetStackHelper stack;
+        stack.SetRoutingHelper(aodv);
+        stack.Install(nodes);
+
+        Ipv4AddressHelper address;
+        address.SetBase("10.1.1.0", "255.255.255.0");
+        address.Assign(devices);
+
+        Ptr<Ipv4> ipv4 = nodes.Get(0)->GetObject<Ipv4>();
+        Ptr<Ipv4RoutingProtocol> rp = ipv4->GetRoutingProtocol();
+
+        // First SetDown removes the last AODV interface; second call must be a no-op
+        Simulator::Schedule(Seconds(1.0), &Ipv4::SetDown, ipv4, 1);
+        Simulator::Schedule(Seconds(2.0), &Ipv4::SetDown, ipv4, 1);
+        Simulator::Schedule(Seconds(3.0), &AodvInterfaceDownTest::CheckLoopbackRoute, this, rp);
+
+        Simulator::Stop(Seconds(4.0));
+        Simulator::Run();
+        Simulator::Destroy();
+    }
+
+  private:
+    /**
+     * Verify that the routing table still contains the loopback route.
+     * @param rp The AODV routing protocol instance to inspect.
+     */
+    void CheckLoopbackRoute(Ptr<Ipv4RoutingProtocol> rp)
+    {
+        std::ostringstream oss;
+        Ptr<OutputStreamWrapper> stream = Create<OutputStreamWrapper>(&oss);
+        rp->PrintRoutingTable(stream);
+        NS_TEST_EXPECT_MSG_NE(oss.str().find("127.0.0.1"),
+                              std::string::npos,
+                              "Loopback route should be preserved after last interface goes down");
+    }
+};
+
+/**
+ * @ingroup aodv-test
+ *
  * @brief AODV test suite
  */
 class AodvTestSuite : public TestSuite
@@ -930,6 +994,7 @@ class AodvTestSuite : public TestSuite
         AddTestCase(new AodvRtableTest, TestCase::Duration::QUICK);
         AddTestCase(new AodvParameterValidationTestCase, TestCase::Duration::QUICK);
         AddTestCase(new AodvLifetimeOverflowTest, TestCase::Duration::QUICK);
+        AddTestCase(new AodvInterfaceDownTest, TestCase::Duration::QUICK);
     }
 } g_aodvTestSuite; ///< the test suite
 

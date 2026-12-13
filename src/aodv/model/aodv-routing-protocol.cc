@@ -824,24 +824,33 @@ RoutingProtocol::NotifyInterfaceDown(uint32_t i)
     // Close socket
     auto ifIndex = dev->GetIfIndex();
     auto iter = m_socketAddresses.find(ifIndex);
-    NS_ABORT_MSG_IF(iter == m_socketAddresses.end(),
-                    "AODV unicast socket entry not found for device " << ifIndex);
+    if (iter == m_socketAddresses.end())
+    {
+        return;
+    }
     iter->second.first->Close();
     m_socketAddresses.erase(iter);
 
     // Close socket
     auto subnetIter = m_socketSubnetBroadcastAddresses.find(ifIndex);
-    NS_ABORT_MSG_IF(subnetIter == m_socketSubnetBroadcastAddresses.end(),
-                    "AODV subnet broadcast socket entry not found for device " << ifIndex);
-    subnetIter->second.first->Close();
-    m_socketSubnetBroadcastAddresses.erase(subnetIter);
+    if (subnetIter != m_socketSubnetBroadcastAddresses.end())
+    {
+        subnetIter->second.first->Close();
+        m_socketSubnetBroadcastAddresses.erase(subnetIter);
+    }
 
     if (m_socketAddresses.empty())
     {
         NS_LOG_LOGIC("No aodv interfaces");
         m_htimer.Cancel();
         m_nb.Clear();
+        RoutingTableEntry lo;
+        bool haveLo = m_routingTable.LookupRoute(Ipv4Address::GetLoopback(), lo);
         m_routingTable.Clear();
+        if (haveLo)
+        {
+            m_routingTable.AddRoute(lo);
+        }
         return;
     }
     m_routingTable.DeleteAllRoutesFromInterface(m_ipv4->GetAddress(i, 0));
@@ -993,7 +1002,13 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
             NS_LOG_LOGIC("No aodv interfaces");
             m_htimer.Cancel();
             m_nb.Clear();
+            RoutingTableEntry lo;
+            bool haveLo = m_routingTable.LookupRoute(Ipv4Address::GetLoopback(), lo);
             m_routingTable.Clear();
+            if (haveLo)
+            {
+                m_routingTable.AddRoute(lo);
+            }
             return;
         }
     }
