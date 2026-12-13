@@ -250,12 +250,13 @@ class RoutingTableEntry
     }
 
     /**
-     * Set the lifetime
+     * Set the lifetime, saturated at Simulator::GetMaximumSimulationTime()
      * @param lt The lifetime
      */
     void SetLifeTime(Time lt)
     {
-        m_lifeTime = lt + Simulator::Now();
+        static const Time maxTime = Simulator::GetMaximumSimulationTime();
+        m_lifeTime = lt < maxTime - Simulator::Now() ? lt + Simulator::Now() : maxTime;
     }
 
     /**

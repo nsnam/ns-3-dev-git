@@ -5,15 +5,25 @@
  *
  * Authors: Pavel Boyko <boyko@iitp.ru>
  */
+#include "ns3/aodv-helper.h"
 #include "ns3/aodv-neighbor.h"
 #include "ns3/aodv-packet.h"
 #include "ns3/aodv-routing-protocol.h"
 #include "ns3/aodv-rqueue.h"
 #include "ns3/aodv-rtable.h"
+#include "ns3/boolean.h"
+#include "ns3/internet-stack-helper.h"
+#include "ns3/ipv4-address-helper.h"
 #include "ns3/ipv4-route.h"
+#include "ns3/ipv4.h"
+#include "ns3/node-container.h"
 #include "ns3/node.h"
+#include "ns3/output-stream-wrapper.h"
+#include "ns3/simple-net-device-helper.h"
 #include "ns3/simulator.h"
 #include "ns3/test.h"
+
+#include <sstream>
 
 namespace ns3
 {
@@ -755,6 +765,150 @@ class AodvParameterValidationTestCase : public TestCase
 
 /**
  * @ingroup aodv-test
+ * @brief Test that AODV route lifetimes saturate instead of overflowing int64 after
+ * t=0 (fixes the int64 overflow found with sanitizers in #1417).
+ */
+class AodvLifetimeOverflowTest : public TestCase
+{
+  public:
+    AodvLifetimeOverflowTest()
+        : TestCase("AODV route lifetime saturation after t=0")
+    {
+    }
+
+  private:
+    /**
+     * Verify RoutingTableEntry constructor and SetLifeTime saturation at t > 0.
+     */
+    void CheckEntrySaturation()
+    {
+        const Time now = Simulator::Now();
+        const Time maxTime = Simulator::GetMaximumSimulationTime();
+
+        RoutingTableEntry entry(
+            nullptr,
+            Ipv4Address("10.0.0.255"),
+            true,
+            0,
+            Ipv4InterfaceAddress(Ipv4Address("10.0.0.2"), Ipv4Mask("255.255.255.0")),
+            1,
+            Ipv4Address("10.0.0.255"),
+            maxTime);
+        NS_TEST_ASSERT_MSG_EQ(entry.GetLifeTime(),
+                              maxTime - now,
+                              "Constructor should saturate lifetime at max simulation time");
+
+        entry.SetLifeTime(maxTime - Seconds(1));
+        NS_TEST_ASSERT_MSG_EQ(entry.GetLifeTime(),
+                              maxTime - now,
+                              "Near-max lifetime should saturate at max simulation time");
+
+        entry.SetLifeTime(maxTime);
+        NS_TEST_ASSERT_MSG_EQ(entry.GetLifeTime(),
+                              maxTime - now,
+                              "Max lifetime should saturate at max simulation time");
+
+        entry.SetLifeTime(Seconds(10));
+        NS_TEST_ASSERT_MSG_EQ(entry.GetLifeTime(),
+                              Seconds(10),
+                              "Finite lifetime below saturation threshold should remain unchanged");
+    }
+
+    /**
+     * Verify that the routing table contains an UP route for the expected broadcast address.
+     * @param ipv4 The IPv4 stack to inspect.
+     * @param expectedBroadcast The expected broadcast destination string.
+     */
+    void CheckBroadcastRoute(Ptr<Ipv4> ipv4, const std::string& expectedBroadcast)
+    {
+        std::ostringstream oss;
+        Ptr<OutputStreamWrapper> stream = Create<OutputStreamWrapper>(&oss);
+        ipv4->GetRoutingProtocol()->PrintRoutingTable(stream);
+
+        std::istringstream iss(oss.str());
+        std::string line;
+        bool foundValidBroadcast = false;
+        while (std::getline(iss, line))
+        {
+            if (line.find(expectedBroadcast) != std::string::npos &&
+                line.find("UP") != std::string::npos)
+            {
+                foundValidBroadcast = true;
+                break;
+            }
+        }
+        NS_TEST_ASSERT_MSG_EQ(foundValidBroadcast,
+                              true,
+                              "Expected UP broadcast route for " << expectedBroadcast
+                                                                 << " in routing table:\n"
+                                                                 << oss.str());
+    }
+
+    void DoRun() override
+    {
+        NodeContainer nodes;
+        nodes.Create(2);
+
+        SimpleNetDeviceHelper simple;
+        NetDeviceContainer devices = simple.Install(nodes);
+
+        AodvHelper aodv;
+        aodv.Set("EnableHello", BooleanValue(false));
+        InternetStackHelper stack;
+
+        stack.SetRoutingHelper(aodv);
+        stack.Install(nodes);
+
+        Ipv4AddressHelper address;
+        address.SetBase("10.0.0.0", "255.255.255.0");
+        address.Assign(devices);
+
+        Ptr<Ipv4> ipv4 = nodes.Get(1)->GetObject<Ipv4>();
+        const uint32_t ifIndex = ipv4->GetInterfaceForDevice(devices.Get(1));
+
+        // Exercise NotifyInterfaceUp after t=0
+        // Schedule after initial down/recovery and route lifetime/delete cycles settle so
+        // NotifyInterfaceUp() exercises int64 lifetime saturation rather than immediate setup.
+        Simulator::Schedule(Seconds(1), [ipv4, ifIndex]() { ipv4->SetDown(ifIndex); });
+        Simulator::Schedule(Seconds(35), [this, ipv4, ifIndex]() {
+            ipv4->SetUp(ifIndex);
+            CheckEntrySaturation();
+        });
+        Simulator::Schedule(Seconds(36),
+                            [this, ipv4]() { CheckBroadcastRoute(ipv4, "10.0.0.255"); });
+
+        // Exercise NotifyRemoveAddress after t=0 (removing primary while a secondary exists)
+        Simulator::Schedule(Seconds(40), [ipv4, ifIndex]() {
+            ipv4->AddAddress(
+                ifIndex,
+                Ipv4InterfaceAddress(Ipv4Address("10.0.1.2"), Ipv4Mask("255.255.255.0")));
+        });
+        Simulator::Schedule(Seconds(41), [ipv4, ifIndex]() {
+            ipv4->RemoveAddress(ifIndex, Ipv4Address("10.0.0.2"));
+        });
+        Simulator::Schedule(Seconds(42),
+                            [this, ipv4]() { CheckBroadcastRoute(ipv4, "10.0.1.255"); });
+
+        // Exercise NotifyAddAddress after t=0 (adding first address back to the interface)
+        Simulator::Schedule(Seconds(43), [ipv4, ifIndex]() {
+            ipv4->RemoveAddress(ifIndex, Ipv4Address("10.0.1.2"));
+        });
+        Simulator::Schedule(Seconds(44), [ipv4, ifIndex]() {
+            ipv4->AddAddress(
+                ifIndex,
+                Ipv4InterfaceAddress(Ipv4Address("10.0.2.2"), Ipv4Mask("255.255.255.0")));
+        });
+        Simulator::Schedule(Seconds(45),
+                            [this, ipv4]() { CheckBroadcastRoute(ipv4, "10.0.2.255"); });
+
+        Simulator::Stop(Seconds(46));
+        Simulator::Run();
+        Simulator::Destroy();
+    }
+};
+
+/**
+ * @ingroup aodv-test
  *
  * @brief AODV test suite
  */
@@ -775,6 +929,7 @@ class AodvTestSuite : public TestSuite
         AddTestCase(new AodvRtableEntryTest, TestCase::Duration::QUICK);
         AddTestCase(new AodvRtableTest, TestCase::Duration::QUICK);
         AddTestCase(new AodvParameterValidationTestCase, TestCase::Duration::QUICK);
+        AddTestCase(new AodvLifetimeOverflowTest, TestCase::Duration::QUICK);
     }
 } g_aodvTestSuite; ///< the test suite
 

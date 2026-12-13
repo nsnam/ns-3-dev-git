@@ -46,13 +46,13 @@ RoutingTableEntry::RoutingTableEntry(Ptr<NetDevice> dev,
       m_validSeqNo(vSeqNo),
       m_seqNo(seqNo),
       m_hops(hops),
-      m_lifeTime(lifetime + Simulator::Now()),
       m_iface(iface),
       m_flag(VALID),
       m_reqCount(0),
       m_blackListState(false),
       m_blackListTimeout(Simulator::Now())
 {
+    SetLifeTime(lifetime);
     m_ipv4Route = Create<Ipv4Route>();
     m_ipv4Route->SetDestination(dst);
     m_ipv4Route->SetGateway(nextHop);
