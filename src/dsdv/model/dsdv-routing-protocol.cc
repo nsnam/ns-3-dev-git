@@ -1012,7 +1012,8 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     NS_ASSERT(socket);
     socket->SetRecvCallback(MakeCallback(&RoutingProtocol::RecvDsdv, this));
     socket->BindToNetDevice(l3->GetNetDevice(i));
-    socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT));
+    NS_ABORT_MSG_IF(socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT)) != 0,
+                    "DSDV failed to bind its socket on device " << ifIndex);
     socket->SetAllowBroadcast(true);
     socket->SetAttribute("IpTtl", UintegerValue(1));
     auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
@@ -1081,8 +1082,10 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
         socket->SetRecvCallback(MakeCallback(&RoutingProtocol::RecvDsdv, this));
         // Bind to any IP address so that broadcasts can be received
         socket->BindToNetDevice(l3->GetNetDevice(i));
-        socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT));
+        NS_ABORT_MSG_IF(socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT)) != 0,
+                        "DSDV failed to bind its socket on device " << ifIndex);
         socket->SetAllowBroadcast(true);
+        socket->SetAttribute("IpTtl", UintegerValue(1));
         auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
         NS_ABORT_MSG_IF(!inserted, "DSDV socket entry already exists for device " << ifIndex);
         Ptr<NetDevice> dev = m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(iface.GetLocal()));
@@ -1111,6 +1114,8 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
                         "DSDV socket does not match the entry for device " << ifIndex);
         storedSocket->second.first->Close();
         m_socketAddresses.erase(storedSocket);
+        m_routingTable.DeleteAllRoutesFromInterface(address);
+        m_advRoutingTable.DeleteAllRoutesFromInterface(address);
         if (l3->GetNAddresses(i))
         {
             Ipv4InterfaceAddress iface = l3->GetAddress(i, 0);
@@ -1121,10 +1126,20 @@ RoutingProtocol::NotifyRemoveAddress(uint32_t i, Ipv4InterfaceAddress address)
             socket->SetRecvCallback(MakeCallback(&RoutingProtocol::RecvDsdv, this));
             // Bind to any IP address so that broadcasts can be received
             socket->BindToNetDevice(l3->GetNetDevice(i));
-            socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT));
+            NS_ABORT_MSG_IF(socket->Bind(InetSocketAddress(Ipv4Address::GetAny(), DSDV_PORT)) != 0,
+                            "DSDV failed to bind its socket on device " << ifIndex);
             socket->SetAllowBroadcast(true);
+            socket->SetAttribute("IpTtl", UintegerValue(1));
             auto inserted = m_socketAddresses.try_emplace(ifIndex, socket, iface).second;
             NS_ABORT_MSG_IF(!inserted, "DSDV socket entry already exists for device " << ifIndex);
+            RoutingTableEntry rt(/*dev=*/l3->GetNetDevice(i),
+                                 /*dst=*/iface.GetBroadcast(),
+                                 /*seqNo=*/0,
+                                 /*iface=*/iface,
+                                 /*hops=*/0,
+                                 /*nextHop=*/iface.GetBroadcast(),
+                                 /*lifetime=*/Simulator::GetMaximumSimulationTime());
+            m_routingTable.AddRoute(rt);
         }
     }
 }

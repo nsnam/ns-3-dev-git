@@ -77,16 +77,6 @@ class DsdvMultiInterfaceTestCase : public TestCase
     void CheckNeighborRoute(Ipv4Address dst, Ptr<NetDevice> dev, Ipv4Address src, std::string when);
 
     /**
-     * Check that node A has a route to a neighbor through the expected link, whatever its
-     * source address.
-     *
-     * @param dst Neighbor address.
-     * @param dev Node A's device on the link to that neighbor.
-     * @param when Description of the check, used in failure messages.
-     */
-    void CheckRouteVia(Ipv4Address dst, Ptr<NetDevice> dev, std::string when);
-
-    /**
      * Check that node A has no route to a neighbor through a given device.
      *
      * @param dst Neighbor address.
@@ -105,6 +95,15 @@ class DsdvMultiInterfaceTestCase : public TestCase
      */
     void CheckDefaultSource(Ipv4Address expected, std::string when);
 
+    /**
+     * Count the DSDV updates received by node B whose IPv4 TTL is not 1.
+     *
+     * @param packet Received packet, still carrying its IPv4 header.
+     * @param ipv4 IPv4 stack of node B.
+     * @param interface Node B's IPv4 interface index the packet was received on.
+     */
+    void CountWrongTtlAtB(Ptr<const Packet> packet, Ptr<Ipv4> ipv4, uint32_t interface);
+
     Ptr<Ipv4> m_ipv4A;                       ///< IPv4 stack of node A
     Ptr<Ipv4> m_ipv4B;                       ///< IPv4 stack of node B
     Ptr<RoutingProtocol> m_dsdvA;            ///< DSDV instance of node A
@@ -118,6 +117,7 @@ class DsdvMultiInterfaceTestCase : public TestCase
     Ipv4Address m_addrB;                     ///< Node B's address
     Ipv4Address m_addrC;                     ///< Node C's address
     const Ipv4Address m_unknown{"10.0.9.9"}; ///< An address no node has
+    uint32_t m_wrongTtlAtB{0}; ///< DSDV updates received by node B with a TTL other than 1
 };
 
 DsdvMultiInterfaceTestCase::DsdvMultiInterfaceTestCase(std::string name)
@@ -205,16 +205,6 @@ DsdvMultiInterfaceTestCase::CheckNeighborRoute(Ipv4Address dst,
 }
 
 void
-DsdvMultiInterfaceTestCase::CheckRouteVia(Ipv4Address dst, Ptr<NetDevice> dev, std::string when)
-{
-    Ptr<Ipv4Route> route = QueryRoute(dst);
-    NS_TEST_ASSERT_MSG_NE(route, nullptr, when << ": RouteOutput returned no route");
-    NS_TEST_EXPECT_MSG_EQ(route->GetOutputDevice(),
-                          dev,
-                          when << ": no route to " << dst << " through the expected device");
-}
-
-void
 DsdvMultiInterfaceTestCase::CheckNoRouteVia(Ipv4Address dst, Ptr<NetDevice> dev, std::string when)
 {
     Ptr<Ipv4Route> route = QueryRoute(dst);
@@ -233,6 +223,26 @@ DsdvMultiInterfaceTestCase::CheckDefaultSource(Ipv4Address expected, std::string
     Ptr<Ipv4Route> route = m_dsdvA->RouteOutput(nullptr, header, nullptr, err);
     NS_TEST_ASSERT_MSG_NE(route, nullptr, when << ": RouteOutput returned no route");
     NS_TEST_EXPECT_MSG_EQ(route->GetSource(), expected, when << ": wrong default source address");
+}
+
+void
+DsdvMultiInterfaceTestCase::CountWrongTtlAtB(Ptr<const Packet> packet,
+                                             Ptr<Ipv4> ipv4,
+                                             uint32_t interface)
+{
+    Ptr<Packet> copy = packet->Copy();
+    Ipv4Header ipHeader;
+    copy->RemoveHeader(ipHeader);
+    if (ipHeader.GetProtocol() != iana::internetprotocolnumbers::UDP)
+    {
+        return;
+    }
+    UdpHeader udpHeader;
+    copy->PeekHeader(udpHeader);
+    if (udpHeader.GetDestinationPort() == RoutingProtocol::DSDV_PORT && ipHeader.GetTtl() != 1)
+    {
+        ++m_wrongTtlAtB;
+    }
 }
 
 /**
@@ -298,7 +308,8 @@ DsdvIndexMismatchTestCase::DoRun()
  * NotifyAddAddress() on the A-B link. After each removal, the A-C link must be unaffected and
  * the default source address must move to it. After each re-add, updates must again create a
  * neighbor route through the A-B link. A re-add would also abort on the duplicate-entry check
- * if the removal had left an entry behind in the socket map.
+ * if the removal had left an entry behind in the socket map. The socket created by the re-add
+ * must send its updates with a TTL of 1, like the socket created when the interface comes up.
  */
 class DsdvInterfaceChangeTestCase : public DsdvMultiInterfaceTestCase
 {
@@ -352,6 +363,7 @@ DsdvInterfaceChangeTestCase::DoRun()
 {
     BuildTopology();
     using Self = DsdvInterfaceChangeTestCase;
+    m_ipv4B->TraceConnectWithoutContext("Rx", MakeCallback(&Self::CountWrongTtlAtB, this));
 
     // Interface down, then up again.
     Simulator::Schedule(Seconds(3),
@@ -412,6 +424,8 @@ DsdvInterfaceChangeTestCase::DoRun()
     Simulator::Stop(Seconds(12));
     Simulator::Run();
     Simulator::Destroy();
+
+    NS_TEST_EXPECT_MSG_EQ(m_wrongTtlAtB, 0, "node A sent DSDV updates with a TTL other than 1");
 }
 
 /**
@@ -427,11 +441,13 @@ DsdvInterfaceChangeTestCase::DoRun()
  * Checks that, after the removal:
  * - updates from node B keep arriving on the A-B link. DSDV purges a route that has not been
  *   refreshed for Holdtimes * PeriodicUpdateInterval (3 s here), so a route to B through the
- *   A-B link 3.9 s after the removal shows that B's updates are still received. Its source
- *   address is not checked: DSDV keeps the interface of an existing route when refreshing it;
+ *   A-B link 3.9 s after the removal shows that B's updates are still received;
+ * - that route uses the remaining address as its source. DSDV keeps the interface of an
+ *   existing route when refreshing it, so the routes of the removed address must be deleted;
  * - node A's updates on the A-B link are sent from the DSDV port. If the old socket were left
  *   open, it would keep the DSDV port of that device, the replacement socket could not bind to
- *   it, and it would send from an ephemeral port instead.
+ *   it, and it would send from an ephemeral port instead. They are also sent with a TTL of 1,
+ *   like the updates of the socket created when the interface comes up.
  */
 class DsdvRemoveOneOfTwoAddressesTestCase : public DsdvMultiInterfaceTestCase
 {
@@ -507,6 +523,7 @@ DsdvRemoveOneOfTwoAddressesTestCase::DoRun()
 
     m_ipv4A->AddAddress(m_ifAB, Ipv4InterfaceAddress(m_secondAddrAB, Ipv4Mask("255.255.255.0")));
     m_ipv4B->TraceConnectWithoutContext("Rx", MakeCallback(&Self::RxAtB, this));
+    m_ipv4B->TraceConnectWithoutContext("Rx", MakeCallback(&Self::CountWrongTtlAtB, this));
 
     Simulator::Schedule(Seconds(3),
                         &Self::CheckNeighborRoute,
@@ -521,7 +538,13 @@ DsdvRemoveOneOfTwoAddressesTestCase::DoRun()
                         this,
                         m_secondAddrAB,
                         "after removal");
-    Simulator::Schedule(Seconds(7), &Self::CheckRouteVia, this, m_addrB, m_devAB, "after removal");
+    Simulator::Schedule(Seconds(7),
+                        &Self::CheckNeighborRoute,
+                        this,
+                        m_addrB,
+                        m_devAB,
+                        m_secondAddrAB,
+                        "after removal");
     Simulator::Schedule(Seconds(7),
                         &Self::CheckNeighborRoute,
                         this,
@@ -538,6 +561,7 @@ DsdvRemoveOneOfTwoAddressesTestCase::DoRun()
     NS_TEST_EXPECT_MSG_EQ(m_wrongPortAtB,
                           0,
                           "node A sent DSDV updates from a port other than the DSDV port");
+    NS_TEST_EXPECT_MSG_EQ(m_wrongTtlAtB, 0, "node A sent DSDV updates with a TTL other than 1");
 }
 
 /**

@@ -100,6 +100,7 @@ but other contemporaneous versions may also work.
 - (dsdv) #1409 DSDV results on multi-interface nodes no longer depend on heap layout. Removing one of two addresses from a DSDV interface no longer aborts, and the updates on that interface are still sent from the DSDV port.
 - (internet) #1409 RIP and RIPng results on multi-interface nodes no longer depend on heap layout.
 - (internet) RIP and RIPng now close all the sockets of an interface when it goes down, and open or close a socket when an address is added to or removed from an interface. RIPng no longer aborts after a link-local address with a socket is removed.
+- (dsdv) #1425 DSDV sockets created on address changes now use a TTL of 1 and abort if they cannot bind to the DSDV port, and removing an address now deletes the routes that used it.
 
 ## Release 3.49
 
