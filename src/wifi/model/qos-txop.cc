@@ -383,27 +383,39 @@ QosTxop::IsQosOldPacket(Ptr<const WifiMpdu> mpdu) const
 }
 
 Ptr<WifiMpdu>
-QosTxop::PeekNextMpdu(uint8_t linkId, uint8_t tid, Mac48Address recipient, Ptr<const WifiMpdu> mpdu)
+QosTxop::PeekNextMpdu(linkId_t linkId, tid_t tid, Mac48Address recipient, Ptr<const WifiMpdu> mpdu)
 {
-    NS_LOG_FUNCTION(this << +linkId << +tid << recipient << mpdu);
+    NS_LOG_FUNCTION(this << linkId << tid << recipient << mpdu);
+
+    const auto senderLinkAddr = m_mac->GetFrameExchangeManager(linkId)->GetAddress();
+
+    const auto queueId =
+        recipient.IsBroadcast()
+            ? MakeWifiBroadcastQueueId(WIFI_QOSDATA_QUEUE, senderLinkAddr, tid)
+            : (recipient.IsGroup()
+                   ? MakeWifiGroupcastQueueId(WIFI_QOSDATA_QUEUE, recipient, senderLinkAddr, tid)
+                   : MakeWifiUnicastQueueId(WIFI_QOSDATA_QUEUE, recipient, tid));
+
+    return PeekNextMpdu(linkId, queueId, mpdu);
+}
+
+Ptr<WifiMpdu>
+QosTxop::PeekNextMpdu(linkId_t linkId,
+                      const std::optional<WifiContainerQueueId>& queueId,
+                      Ptr<const WifiMpdu> mpdu)
+{
+    NS_LOG_FUNCTION(this << linkId << queueId << mpdu);
 
     // lambda to peek the next frame
-    auto peek = [this, &linkId, &tid, &recipient, &mpdu]() -> Ptr<WifiMpdu> {
-        if (tid == 8 && recipient.IsBroadcast()) // undefined TID and recipient
+    auto peek = [this, &linkId, &queueId, &mpdu]() -> Ptr<WifiMpdu> {
+        if (!queueId.has_value()) // undefined queue ID
         {
             return m_queue->PeekFirstAvailable(linkId, mpdu);
         }
-        const auto queueId =
-            recipient.IsGroup()
-                ? MakeWifiGroupcastQueueId(WIFI_QOSDATA_QUEUE,
-                                           recipient,
-                                           m_mac->GetFrameExchangeManager(linkId)->GetAddress(),
-                                           tid)
-                : MakeWifiUnicastQueueId(WIFI_QOSDATA_QUEUE, recipient, tid);
-        if (auto mask = m_mac->GetMacQueueScheduler()->GetQueueLinkMask(m_ac, queueId, linkId);
+        if (auto mask = m_mac->GetMacQueueScheduler()->GetQueueLinkMask(m_ac, *queueId, linkId);
             mask && mask->none())
         {
-            return m_queue->PeekByQueueId(queueId, mpdu);
+            return m_queue->PeekByQueueId(*queueId, mpdu);
         }
         return nullptr;
     };

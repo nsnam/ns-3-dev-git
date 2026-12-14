@@ -14,6 +14,7 @@
 #include "block-ack-manager.h"
 #include "qos-utils.h"
 #include "txop.h"
+#include "wifi-mac-queue-container.h"
 
 #include "ns3/traced-value.h"
 #include "ns3/wifi-export.h"
@@ -248,15 +249,32 @@ class WIFI_EXPORT QosTxop : public Txop
      * @return the next sequence number.
      */
     uint16_t PeekNextSequenceNumberFor(const WifiMacHeader* hdr);
+
+    /**
+     * Peek the next frame to transmit on the given link from the EDCA queue. If a queue ID is
+     * provided, the next frame is peeked from the corresponding container queue; otherwise, the
+     * first available frame is returned. If <i>mpdu</i> is not a null pointer, the search starts
+     * from the MPDU following <i>mpdu</i> in the queue; otherwise, the search starts from the head
+     * of the queue. Note that A-MSDU aggregation is never attempted. If the frame has never been
+     * transmitted, it is assigned a sequence number peeked from MacTxMiddle. Also note that
+     * multiple links are only available since 802.11be.
+     *
+     * @param linkId the ID of the given link
+     * @param queueId the container queue ID
+     * @param mpdu the MPDU after which the search starts from
+     * @return the peeked frame.
+     */
+    Ptr<WifiMpdu> PeekNextMpdu(linkId_t linkId,
+                               const std::optional<WifiContainerQueueId>& queueId = std::nullopt,
+                               Ptr<const WifiMpdu> mpdu = nullptr);
+
     /**
      * Peek the next frame to transmit on the given link to the given receiver and of the given TID
-     * from the EDCA queue. If <i>tid</i> is equal to 8 (invalid value) and <i>recipient</i>
-     * is the broadcast address, the first available frame is returned. If <i>mpdu</i>
-     * is not a null pointer, the search starts from the MPDU following <i>mpdu</i>
-     * in the queue; otherwise, the search starts from the head of the queue.
-     * Note that A-MSDU aggregation is never attempted. If the frame has never been
-     * transmitted, it is assigned a sequence number peeked from MacTxMiddle.
-     * Also note that multiple links are only available since 802.11be.
+     * from the EDCA queue. If <i>mpdu</i> is not a null pointer, the search starts from the MPDU
+     * following <i>mpdu</i> in the queue; otherwise, the search starts from the head of the queue.
+     * Note that A-MSDU aggregation is never attempted. If the frame has never been transmitted, it
+     * is assigned a sequence number peeked from MacTxMiddle. Also note that multiple links are only
+     * available since 802.11be.
      *
      * @param linkId the ID of the given link
      * @param tid traffic ID.
@@ -264,9 +282,9 @@ class WIFI_EXPORT QosTxop : public Txop
      * @param mpdu the MPDU after which the search starts from
      * @returns the peeked frame.
      */
-    Ptr<WifiMpdu> PeekNextMpdu(uint8_t linkId,
-                               uint8_t tid = 8,
-                               Mac48Address recipient = Mac48Address::GetBroadcast(),
+    Ptr<WifiMpdu> PeekNextMpdu(linkId_t linkId,
+                               tid_t tid,
+                               Mac48Address recipient,
                                Ptr<const WifiMpdu> mpdu = nullptr);
     /**
      * Prepare the frame to transmit on the given link starting from the MPDU that has been

@@ -1294,6 +1294,18 @@ Two concrete schedulers are provided:
   service among receivers (and, for QoS data, among TIDs of the same
   receiver).
 
+Each EDCA function is represented by the ``QosTxop`` class, which provides two
+``PeekNextMpdu`` overloads to inspect, without dequeuing, the next MPDU that can
+be transmitted on a given link. One overload takes an optional
+``WifiContainerQueueId`` and either lets the MAC queue scheduler select the
+first available container queue, or peeks into the specified container queue;
+the other takes a receiver address and TID, derives the corresponding queue ID,
+and delegates to the former. Both overloads can continue the search after a
+previously peeked MPDU, skip frames that cannot currently be transmitted, remove
+old QoS packets when applicable, check the Block Ack transmit window, and
+temporarily assign the next sequence number to a new MPDU. The MPDU is actually
+dequeued and prepared for transmission by ``QosTxop::GetNextMpdu``.
+
 Power Save mode
 ###############
 The Power Save mode feature requires support from both the APs and the non-AP STAs. The |ns3|
