@@ -35,13 +35,32 @@ class LrWpanErrorModel : public Object
     LrWpanErrorModel();
 
     /**
-     * Return chunk success rate for given SNR.
+     * Return chunk success rate for given SNR in the O-QPSK PHYs.
      *
      * @return success rate (i.e. 1 - chunk error rate)
      * @param snr SNR expressed as a power ratio (i.e. not in dB)
      * @param nbits number of bits in the chunk
+     * @param chipRate The chip rate of the PHY in use (kchip/s)
+     * @param symbolRate The symbol rate of the PHY in use (ksymbol/s)
      */
-    double GetChunkSuccessRate(double snr, uint32_t nbits) const;
+    double GetChunkSuccessRateOQPSK(double snr,
+                                    uint32_t nbits,
+                                    double chipRate,
+                                    double symbolRate) const;
+
+    /**
+     * Return chunk success rate for given SNR in the BPSK PHYs.
+     *
+     * @return success rate (i.e. 1 - chunk error rate)
+     * @param snr SNR expressed as a power ratio (i.e. not in dB)
+     * @param nbits number of bits in the chunk
+     * @param chipRate The chip rate of the PHY in use (kchip/s)
+     * @param symbolRate The symbol rate of the PHY in use (ksymbol/s)
+     */
+    double GetChunkSuccessRateBPSK(double snr,
+                                   uint32_t nbits,
+                                   double chipRate,
+                                   double symbolRate) const;
 
   private:
     /**

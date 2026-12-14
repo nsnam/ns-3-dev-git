@@ -165,6 +165,10 @@ main(int argc, char* argv[])
     Ptr<LrWpanErrorModel> lrWpanError = CreateObject<LrWpanErrorModel>();
     LrWpanSpectrumValueHelper psdHelper;
 
+    // 2450 MHz O-QPSK chip rate (kchip/s) and symbol rate (ksymbol/s)
+    double chipRate = 2000.0;
+    double symbolRate = 62.5;
+
     // Calculate the noise that accounts for both thermal noise (floor noise) and
     // imperfections on the chip or lost before reaching the demodulator.
     // In O-QPSK 250kbps, the point where PER is <= 1% without
@@ -195,7 +199,9 @@ main(int argc, char* argv[])
         // According to the standard, Packet error rate should be obtained
         // using a PSDU of 20 bytes using
         // the equation PER = 1 - (1 - BER)^nbits
-        perTheoretical = (1.0 - lrWpanError->GetChunkSuccessRate(snr, (packetSize + 13) * 8)) * 100;
+        double successRate =
+            lrWpanError->GetChunkSuccessRateOQPSK(snr, (packetSize + 13) * 8, chipRate, symbolRate);
+        perTheoretical = (1.0 - successRate) * 100;
         std::cout << "Theoretical Test || Signal: " << j << " dBm | SNR: " << snr << "| PER "
                   << perTheoretical << " % \n";
 

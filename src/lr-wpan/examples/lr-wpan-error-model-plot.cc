@@ -41,9 +41,15 @@ main(int argc, char* argv[])
     Gnuplot berplot = Gnuplot("802.15.4-ber.eps");
     Gnuplot2dDataset berdataset("802.15.4");
 
+    // 2450 MHz O-QPSK chip rate (kchip/s) and symbol rate (ksymbol/s)
+    double chipRate = 2000.0;
+    double symbolRate = 62.5;
+
     for (double snr = minSnr; snr <= maxSnr; snr += increment)
     {
-        double ber = 1.0 - lrWpanError->GetChunkSuccessRate(pow(10.0, snr / 10.0), 1);
+        double ber =
+            1.0 -
+            lrWpanError->GetChunkSuccessRateOQPSK(pow(10.0, snr / 10.0), 1, chipRate, symbolRate);
         NS_LOG_DEBUG(snr << "(dB) " << ber << " (BER)");
         berdataset.Add(snr, ber);
     }

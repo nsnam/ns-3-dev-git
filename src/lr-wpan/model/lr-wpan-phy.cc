@@ -44,38 +44,31 @@ NS_OBJECT_ENSURE_REGISTERED(LrWpanPhy);
 
 /**
  * The data and symbol rates for the different PHY options.
- * See Table 1 in section 6.1.1 IEEE 802.15.4-2006, IEEE 802.15.4c-2009, IEEE 802.15.4d-2009.
+ * See Table 1 in section 6.1.1 IEEE 802.15.4-2006, IEEE 802.15.4d-2009.
  * You can check also Table 66 of 802.15.4-2011.
- * Bit rate is in kbit/s.  Symbol rate is in ksymbol/s.
- * The index follows LrWpanPhyOption (kb/s and ksymbol/s)
+ * Bit rate is in kbit/s.  Symbol rate is in ksymbol/s.  Chip rate is in kchip/s.
+ * The index follows LrWpanPhyOption (kb/s, ksymbol/s and kchip/s)
  */
-constexpr std::array<PhyDataAndSymbolRates, 10> dataSymbolRates{{
-    {20.0, 20.0},  // IEEE_802_15_4_868MHZ_BPSK
-    {40.0, 40.0},  // IEEE_802_15_4_915MHZ_BPSK
-    {20.0, 20.0},  // IEEE_802_15_4_950MHZ_BPSK
-    {250.0, 12.5}, // IEEE_802_15_4_868MHZ_ASK
-    {250.0, 50.0}, // IEEE_802_15_4_915MHZ_ASK
-    {250.0, 62.5}, // IEEE_802_15_4_780MHZ_OQPSK
-    {100.0, 25.0}, // IEEE_802_15_4_868MHZ_OQPSK
-    {250.0, 62.5}, // IEEE_802_15_4_915MHZ_OQPSK
-    {250.0, 62.5}, // IEEE_802_15_4_2_4GHZ_OQPSK
-    {0, 0},        // IEEE_802_15_4_INVALID_PHY_OPTION
+constexpr std::array<PhyDataAndSymbolRates, 7> dataSymbolRates{{
+    {20.0, 20.0, 300.0},   // IEEE_802_15_4_868MHZ_BPSK
+    {40.0, 40.0, 600.0},   // IEEE_802_15_4_915MHZ_BPSK
+    {20.0, 20.0, 300.0},   // IEEE_802_15_4_950MHZ_BPSK
+    {100.0, 25.0, 400.0},  // IEEE_802_15_4_868MHZ_OQPSK
+    {250.0, 62.5, 1000.0}, // IEEE_802_15_4_915MHZ_OQPSK
+    {250.0, 62.5, 2000.0}, // IEEE_802_15_4_2_4GHZ_OQPSK
+    {0, 0, 0},             // IEEE_802_15_4_INVALID_PHY_OPTION
 }};
 
 /**
  * The preamble, SFD, and PHR lengths in symbols for the different PHY options.
- * See Table 19 and Table 20 in section 6.3 IEEE 802.15.4-2006, IEEE 802.15.4c-2009, IEEE
- * 802.15.4d-2009.
+ * See Table 19 and Table 20 in section 6.3 IEEE 802.15.4-2006, IEEE 802.15.4d-2009.
  * The PHR is 1 octet and it follows phySymbolsPerOctet in Table 23.
  * The index follows LrWpanPhyOption.
  */
-constexpr std::array<PhyPpduHeaderSymbolNumber, 10> ppduHeaderSymbolNumbers{{
+constexpr std::array<PhyPpduHeaderSymbolNumber, 7> ppduHeaderSymbolNumbers{{
     {32.0, 8.0, 8.0}, // IEEE_802_15_4_868MHZ_BPSK
     {32.0, 8.0, 8.0}, // IEEE_802_15_4_915MHZ_BPSK
     {32.0, 8.0, 8.0}, // IEEE_802_15_4_950MHZ_BPSK
-    {2.0, 1.0, 0.4},  // IEEE_802_15_4_868MHZ_ASK
-    {6.0, 1.0, 1.6},  // IEEE_802_15_4_915MHZ_ASK
-    {8.0, 2.0, 2.0},  // IEEE_802_15_4_780MHZ_OQPSK
     {8.0, 2.0, 2.0},  // IEEE_802_15_4_868MHZ_OQPSK
     {8.0, 2.0, 2.0},  // IEEE_802_15_4_915MHZ_OQPSK
     {8.0, 2.0, 2.0},  // IEEE_802_15_4_2_4GHZ_OQPSK
@@ -498,7 +491,11 @@ LrWpanPhy::CheckInterference()
                                                          m_phyPIBAttributes.phyCurrentChannel) /
                 LrWpanSpectrumValueHelper::TotalAvgPower(interferenceAndNoise,
                                                          m_phyPIBAttributes.phyCurrentChannel);
-            double per = 1.0 - m_errorModel->GetChunkSuccessRate(sinr, chunkSize);
+            double per = 1.0 - m_errorModel->GetChunkSuccessRateOQPSK(
+                                   sinr,
+                                   chunkSize,
+                                   dataSymbolRates[m_phyOption].chipRate,
+                                   dataSymbolRates[m_phyOption].symbolRate);
 
             // The LQI is the total packet success rate scaled to 0-255.
             // If not already set, initialize to 255.
@@ -1109,31 +1106,7 @@ LrWpanPhy::PlmeSetAttributeRequest(PhyPibAttributeIdentifier id, Ptr<PhyPibAttri
             }
             else if (attribute->phyCurrentPage == 1)
             {
-                if (m_phyPIBAttributes.phyCurrentChannel == 0)
-                {
-                    // 868 MHz ASK
-                    m_phyOption = IEEE_802_15_4_868MHZ_ASK;
-                    NS_LOG_INFO("Page " << (uint32_t)attribute->phyCurrentPage
-                                        << ", 868 MHz ASK PHY SET");
-                }
-                else if (m_phyPIBAttributes.phyCurrentChannel <= 10)
-                {
-                    // 915 MHz ASK
-                    m_phyOption = IEEE_802_15_4_915MHZ_ASK;
-                    NS_LOG_INFO("Page " << (uint32_t)attribute->phyCurrentPage
-                                        << ", 915 MHz ASK PHY SET");
-                }
-                else
-                {
-                    // No longer valid channel
-                    m_phyOption = IEEE_802_15_4_868MHZ_ASK;
-                    m_phyPIBAttributes.phyCurrentChannel = 0;
-                    NS_LOG_INFO("Channel no longer valid in new page "
-                                << (uint32_t)attribute->phyCurrentPage
-                                << ", setting new default channel "
-                                << (uint32_t)m_phyPIBAttributes.phyCurrentChannel);
-                    NS_LOG_INFO("868 MHz ASK PHY SET");
-                }
+                NS_ABORT_MSG("The ASK PHYs (Page 1) are not supported");
             }
             else if (attribute->phyCurrentPage == 2)
             {
@@ -1165,24 +1138,7 @@ LrWpanPhy::PlmeSetAttributeRequest(PhyPibAttributeIdentifier id, Ptr<PhyPibAttri
             }
             else if (attribute->phyCurrentPage == 5)
             {
-                if (m_phyPIBAttributes.phyCurrentChannel <= 3)
-                {
-                    // 780 MHz O-QPSK
-                    m_phyOption = IEEE_802_15_4_780MHZ_OQPSK;
-                    NS_LOG_INFO("Page " << (uint32_t)attribute->phyCurrentPage
-                                        << ", 915 MHz O-QPSK PHY SET");
-                }
-                else
-                {
-                    // No longer valid channel
-                    m_phyOption = IEEE_802_15_4_780MHZ_OQPSK;
-                    m_phyPIBAttributes.phyCurrentChannel = 0;
-                    NS_LOG_INFO("Channel no longer valid in new page "
-                                << (uint32_t)attribute->phyCurrentPage
-                                << ", setting new default channel "
-                                << (uint32_t)m_phyPIBAttributes.phyCurrentChannel);
-                    NS_LOG_INFO("780 MHz O-QPSK PHY SET");
-                }
+                NS_ABORT_MSG("The 780 MHz O-QPSK PHY (Page 5) is not supported");
             }
             else if (attribute->phyCurrentPage == 6)
             {
@@ -1675,21 +1631,6 @@ LrWpanPhy::SetPhyOption(PhyOption phyOption)
     case IEEE_802_15_4_950MHZ_BPSK:
         // IEEE 802.15.4d-2009 950 MHz BPSK (Page 6, Channels 0 to 9)
         m_phyPIBAttributes.phyCurrentPage = 6;
-        m_phyPIBAttributes.phyCurrentChannel = 0;
-        break;
-    case IEEE_802_15_4_868MHZ_ASK:
-        // IEEE 802.15.4-2006 868 MHz ASK (Page 1, Channel 0)
-        m_phyPIBAttributes.phyCurrentPage = 1;
-        m_phyPIBAttributes.phyCurrentChannel = 0;
-        break;
-    case IEEE_802_15_4_915MHZ_ASK:
-        // IEEE 802.15.4-2006 915 MHz ASK (Page 1, Channel 1 to 10)
-        m_phyPIBAttributes.phyCurrentPage = 1;
-        m_phyPIBAttributes.phyCurrentChannel = 1;
-        break;
-    case IEEE_802_15_4_780MHZ_OQPSK:
-        // IEEE 802.15.4c-2009 780 MHz O-QPSK (Page 5, Channel 0 to 3)
-        m_phyPIBAttributes.phyCurrentPage = 5;
         m_phyPIBAttributes.phyCurrentChannel = 0;
         break;
     case IEEE_802_15_4_868MHZ_OQPSK:

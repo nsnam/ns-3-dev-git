@@ -171,21 +171,26 @@ LrWpanErrorModelTestCase::DoRun()
 {
     Ptr<LrWpanErrorModel> model = CreateObject<LrWpanErrorModel>();
 
+    // 2450 MHz O-QPSK chip rate (kchip/s) and symbol rate (ksymbol/s)
+    double chipRate = 2000.0;
+    double symbolRate = 62.5;
+
     // Test a few values
     double snr = 5;
-    double ber = 1.0 - model->GetChunkSuccessRate(pow(10.0, snr / 10.0), 1);
+    double ber =
+        1.0 - model->GetChunkSuccessRateOQPSK(pow(10.0, snr / 10.0), 1, chipRate, symbolRate);
     NS_TEST_ASSERT_MSG_EQ_TOL(ber, 7.38e-14, 0.01e-14, "Model fails for SNR = " << snr);
     snr = 2;
-    ber = 1.0 - model->GetChunkSuccessRate(pow(10.0, snr / 10.0), 1);
+    ber = 1.0 - model->GetChunkSuccessRateOQPSK(pow(10.0, snr / 10.0), 1, chipRate, symbolRate);
     NS_TEST_ASSERT_MSG_EQ_TOL(ber, 5.13e-7, 0.01e-7, "Model fails for SNR = " << snr);
     snr = -1;
-    ber = 1.0 - model->GetChunkSuccessRate(pow(10.0, snr / 10.0), 1);
+    ber = 1.0 - model->GetChunkSuccessRateOQPSK(pow(10.0, snr / 10.0), 1, chipRate, symbolRate);
     NS_TEST_ASSERT_MSG_EQ_TOL(ber, 0.00114, 0.00001, "Model fails for SNR = " << snr);
     snr = -4;
-    ber = 1.0 - model->GetChunkSuccessRate(pow(10.0, snr / 10.0), 1);
+    ber = 1.0 - model->GetChunkSuccessRateOQPSK(pow(10.0, snr / 10.0), 1, chipRate, symbolRate);
     NS_TEST_ASSERT_MSG_EQ_TOL(ber, 0.0391, 0.0001, "Model fails for SNR = " << snr);
     snr = -7;
-    ber = 1.0 - model->GetChunkSuccessRate(pow(10.0, snr / 10.0), 1);
+    ber = 1.0 - model->GetChunkSuccessRateOQPSK(pow(10.0, snr / 10.0), 1, chipRate, symbolRate);
     NS_TEST_ASSERT_MSG_EQ_TOL(ber, 0.175, 0.001, "Model fails for SNR = " << snr);
 }
 

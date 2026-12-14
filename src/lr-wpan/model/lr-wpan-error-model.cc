@@ -52,16 +52,46 @@ LrWpanErrorModel::LrWpanErrorModel()
 }
 
 double
-LrWpanErrorModel::GetChunkSuccessRate(double snr, uint32_t nbits) const
+LrWpanErrorModel::GetChunkSuccessRateOQPSK(double snr,
+                                           uint32_t nbits,
+                                           double chipRate,
+                                           double symbolRate) const
 {
     double ber = 0.0;
 
+    // The symbol energy to noise power spectral density ratio (Es/N0). The 0.625 factor
+    // is the equivalent noise bandwidth of the chip matched filter as a fraction of the
+    // chip rate, assuming half-sine pulse shaping. Equation (E.9) gives this conversion
+    // per bit (Eb/N0 = 0.625 * Rc / Rb * SNR). The ratio obtained per unit of SNR is 20
+    // in the 2450 MHz band and 10 in the 868 MHz and 915 MHz bands.
+    double esN0 = (0.625 * chipRate / symbolRate) * snr;
+
     for (uint32_t k = 2; k <= 16; k++)
     {
-        ber += m_binomialCoefficients[k] * exp(20.0 * snr * (1.0 / k - 1.0));
+        ber += m_binomialCoefficients[k] * exp(esN0 * (1.0 / k - 1.0));
     }
 
     ber = ber * 8.0 / 15.0 / 16.0;
+
+    ber = std::min(ber, 1.0);
+    double retval = pow(1.0 - ber, nbits);
+    return retval;
+}
+
+double
+LrWpanErrorModel::GetChunkSuccessRateBPSK(double snr,
+                                          uint32_t nbits,
+                                          double chipRate,
+                                          double symbolRate) const
+{
+    // The bit energy to noise power spectral density ratio (Eb/N0). The 0.75 factor is
+    // the equivalent noise bandwidth of the chip matched filter as a fraction of the
+    // chip rate, assuming raised cosine pulse shaping. A single bit is transmitted per
+    // symbol in these PHYs, therefore the bit rate is equal to the symbol rate. The
+    // ratio obtained per unit of SNR is 11.25 in the 868 MHz and 915 MHz bands.
+    double ebN0 = (0.75 * chipRate / symbolRate) * snr;
+
+    double ber = 0.5 * exp(-ebN0);
 
     ber = std::min(ber, 1.0);
     double retval = pow(1.0 - ber, nbits);

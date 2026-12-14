@@ -60,6 +60,7 @@ struct PhyDataAndSymbolRates
 {
     double bitRate;    //!< bit rate
     double symbolRate; //!< symbol rate
+    double chipRate;   //!< chip rate
 };
 
 /**
@@ -85,9 +86,6 @@ enum PhyOption
     IEEE_802_15_4_868MHZ_BPSK,
     IEEE_802_15_4_915MHZ_BPSK,
     IEEE_802_15_4_950MHZ_BPSK,
-    IEEE_802_15_4_868MHZ_ASK,
-    IEEE_802_15_4_915MHZ_ASK,
-    IEEE_802_15_4_780MHZ_OQPSK,
     IEEE_802_15_4_868MHZ_OQPSK,
     IEEE_802_15_4_915MHZ_OQPSK,
     IEEE_802_15_4_2_4GHZ_OQPSK,
