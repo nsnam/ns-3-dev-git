@@ -16,6 +16,7 @@
 #include "ns3/wifi-export.h"
 
 #include <bitset>
+#include <initializer_list>
 #include <optional>
 
 namespace ns3
@@ -42,6 +43,35 @@ enum class WifiQueueBlockedReason : uint8_t
     TX_GROUP_AFTER_DTIM,
     REASONS_COUNT
 };
+
+/// Bitset identifying the reasons to block individual links for a container queue
+using WifiQueueSchedulerLinkMask =
+    std::bitset<static_cast<std::size_t>(WifiQueueBlockedReason::REASONS_COUNT)>;
+
+/**
+ * Create a link mask with the given blocking reasons set.
+ *
+ * @param reasons the blocking reasons to set, excluding REASONS_COUNT
+ * @return the mask of the given blocking reasons
+ */
+constexpr WifiQueueSchedulerLinkMask
+MakeWifiQueueSchedulerLinkMask(std::initializer_list<WifiQueueBlockedReason> reasons)
+{
+    unsigned long long bits{0};
+    for (const auto reason : reasons)
+    {
+        bits |= 1ULL << static_cast<std::size_t>(reason);
+    }
+    return WifiQueueSchedulerLinkMask{bits};
+}
+
+/**
+ * Mask of queue blocking reasons that are "temporary" and can be ignored, for example, when
+ * requesting channel access on a link or determining whether an AP has buffered frames to transmit
+ */
+constexpr auto WIFI_QUEUE_SCHED_TEMP_REASONS_SET =
+    MakeWifiQueueSchedulerLinkMask({WifiQueueBlockedReason::USING_OTHER_EMLSR_LINK,
+                                    WifiQueueBlockedReason::WAITING_EMLSR_TRANSITION_DELAY});
 
 /**
  * @brief Stream insertion operator.
@@ -149,13 +179,13 @@ class WIFI_EXPORT WifiMacQueueScheduler : public Object
      *
      * @param ac the given Access Category
      * @param mpdu the given MPDU
-     * @param ignoredReasons list of reasons for blocking a link that are ignored
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the list of the IDs of the links the given MPDU can be sent over
      */
-    virtual std::list<uint8_t> GetLinkIds(
+    virtual std::list<linkId_t> GetLinkIds(
         AcIndex ac,
         Ptr<const WifiMpdu> mpdu,
-        const std::list<WifiQueueBlockedReason>& ignoredReasons = {}) = 0;
+        const WifiQueueSchedulerLinkMask& ignoredReasons = {}) = 0;
 
     /**
      * Block the given set of links for the container queues of the given types and
@@ -239,9 +269,6 @@ class WIFI_EXPORT WifiMacQueueScheduler : public Object
         WifiRcvAddr addrType = WifiRcvAddr::COUNT,
         WifiQueueBlockedReason reason = WifiQueueBlockedReason::REASONS_COUNT) = 0;
 
-    /// Bitset identifying the reasons to block individual links for a container queue
-    using Mask = std::bitset<static_cast<std::size_t>(WifiQueueBlockedReason::REASONS_COUNT)>;
-
     /**
      * Get the mask associated with the given container queue indicating whether the given link
      * is blocked and for which reason, provided that the given container queue exists and has
@@ -252,9 +279,10 @@ class WIFI_EXPORT WifiMacQueueScheduler : public Object
      * @param linkId the ID of the given link
      * @return the mask associated with the given container queue for the given link
      */
-    virtual std::optional<Mask> GetQueueLinkMask(AcIndex ac,
-                                                 const WifiContainerQueueId& queueId,
-                                                 uint8_t linkId) = 0;
+    virtual std::optional<WifiQueueSchedulerLinkMask> GetQueueLinkMask(
+        AcIndex ac,
+        const WifiContainerQueueId& queueId,
+        linkId_t linkId) const = 0;
 
     /**
      * If a container queue having the given ID exists, reset the information that indicates which

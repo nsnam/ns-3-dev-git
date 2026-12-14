@@ -117,9 +117,9 @@ class WifiMacQueueSchedulerImpl : public WifiMacQueueScheduler
                                                 const WifiContainerQueueId& prevQueueId,
                                                 bool skipBlockedQueues = true) final;
     /** @copydoc ns3::WifiMacQueueScheduler::GetLinkIds */
-    std::list<uint8_t> GetLinkIds(AcIndex ac,
-                                  Ptr<const WifiMpdu> mpdu,
-                                  const std::list<WifiQueueBlockedReason>& ignoredReasons) final;
+    std::list<linkId_t> GetLinkIds(AcIndex ac,
+                                   Ptr<const WifiMpdu> mpdu,
+                                   const WifiQueueSchedulerLinkMask& ignoredReasons) final;
     /** @copydoc ns3::WifiMacQueueScheduler::BlockQueues */
     void BlockQueues(WifiQueueBlockedReason reason,
                      AcIndex ac,
@@ -149,9 +149,9 @@ class WifiMacQueueSchedulerImpl : public WifiMacQueueScheduler
                                    WifiRcvAddr addrType,
                                    WifiQueueBlockedReason reason) final;
     /** @copydoc ns3::WifiMacQueueScheduler::GetQueueLinkMask */
-    std::optional<Mask> GetQueueLinkMask(AcIndex ac,
-                                         const WifiContainerQueueId& queueId,
-                                         uint8_t linkId) final;
+    std::optional<WifiQueueSchedulerLinkMask> GetQueueLinkMask(AcIndex ac,
+                                                               const WifiContainerQueueId& queueId,
+                                                               linkId_t linkId) const final;
     /** @copydoc ns3::WifiMacQueueScheduler::ResetQueueInfo */
     void ResetQueueInfo(AcIndex ac, const WifiContainerQueueId& queueId) final;
     /** @copydoc ns3::WifiMacQueueScheduler::ChangeQueueIdAddress */
@@ -211,12 +211,12 @@ class WifiMacQueueSchedulerImpl : public WifiMacQueueScheduler
     struct QueueInfo
     {
         std::optional<typename SortedQueues::iterator>
-            priorityIt;                  /**< iterator pointing to the entry
-                                              for this queue in the sorted list */
-        std::map<uint8_t, Mask> linkIds; /**< Maps ID of each link on which packets contained
-                                              in this queue can be sent to a bitset indicating
-                                              whether the link is blocked (at least one bit is
-                                              non-zero) and for which reason */
+            priorityIt;                                         /**< iterator pointing to the entry
+                                                                     for this queue in the sorted list */
+        std::map<linkId_t, WifiQueueSchedulerLinkMask> linkIds; /**< Maps ID of each link on which
+                                              packets contained in this queue can be sent to a
+                                              bitset indicating whether the link is blocked (at
+                                              least one bit is non-zero) and for which reason */
     };
 
     /**
@@ -537,7 +537,7 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::InitQueueInfo(AcIndex ac, Ptr<cons
         // is preserved)
         if (linkIdsMap.empty() || linkIdsMap.cbegin()->first != *linkId)
         {
-            Mask mask;
+            WifiQueueSchedulerLinkMask mask;
             for (const auto& [reason, linkIds] :
                  m_blockAllInfo[static_cast<std::size_t>(queueId.addrType)])
             {
@@ -595,25 +595,19 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::SetPriority(AcIndex ac,
 }
 
 template <class Priority, class Compare>
-std::list<uint8_t>
+std::list<linkId_t>
 WifiMacQueueSchedulerImpl<Priority, Compare>::GetLinkIds(
     AcIndex ac,
     Ptr<const WifiMpdu> mpdu,
-    const std::list<WifiQueueBlockedReason>& ignoredReasons)
+    const WifiQueueSchedulerLinkMask& ignoredReasons)
 {
     auto queueInfoIt = InitQueueInfo(ac, mpdu);
-    std::list<uint8_t> linkIds;
+    std::list<linkId_t> linkIds;
+    const auto consideredReasons = ~ignoredReasons;
 
-    // include only links that are not blocked in the returned list
-    for (auto [linkId, mask] : queueInfoIt->second.linkIds)
+    for (const auto& [linkId, mask] : queueInfoIt->second.linkIds)
     {
-        // reset the bits of the mask corresponding to the reasons to ignore
-        for (const auto reason : ignoredReasons)
-        {
-            mask.reset(static_cast<std::size_t>(reason));
-        }
-
-        if (mask.none())
+        if ((mask & consideredReasons).none())
         {
             linkIds.emplace_back(linkId);
         }
@@ -830,12 +824,12 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::GetAllQueuesBlockedOnLink(
 }
 
 template <class Priority, class Compare>
-std::optional<WifiMacQueueScheduler::Mask>
+std::optional<WifiQueueSchedulerLinkMask>
 WifiMacQueueSchedulerImpl<Priority, Compare>::GetQueueLinkMask(AcIndex ac,
                                                                const WifiContainerQueueId& queueId,
-                                                               uint8_t linkId)
+                                                               linkId_t linkId) const
 {
-    NS_LOG_FUNCTION(this << ac << linkId);
+    NS_LOG_FUNCTION(this << ac << queueId << linkId);
 
     const auto queueInfoIt = m_perAcInfo[ac].queueInfoMap.find(queueId);
 
