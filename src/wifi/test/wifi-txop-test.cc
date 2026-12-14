@@ -22,6 +22,7 @@
 #include "ns3/qos-txop.h"
 #include "ns3/qos-utils.h"
 #include "ns3/rng-seed-manager.h"
+#include "ns3/socket.h"
 #include "ns3/spectrum-wifi-helper.h"
 #include "ns3/sta-wifi-mac.h"
 #include "ns3/string.h"
@@ -32,6 +33,8 @@
 #include "ns3/wifi-ppdu.h"
 #include "ns3/wifi-psdu.h"
 #include "ns3/wifi-static-setup-helper.h"
+#include "ns3/wifi-utils.h"
+#include "ns3/yans-wifi-helper.h"
 
 #include <iomanip>
 
@@ -1919,6 +1922,118 @@ PifsRecoveryTest::InsertEvents()
  * @ingroup wifi-test
  * @ingroup tests
  *
+ * Check that an initial MPDU that exceeds the TXOP limit reserves time for its Ack.
+ */
+class TxopDurationIdTest : public TestCase
+{
+  public:
+    /// Constructor.
+    TxopDurationIdTest();
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Verify the Duration/ID field of the data MPDU transmitted by the AP.
+     *
+     * @param ap the transmitting AP device
+     * @param psduMap the transmitted PSDUs
+     * @param txVector the TXVECTOR of the transmission
+     * @param txPower the transmit power
+     */
+    void CheckDurationId(Ptr<WifiNetDevice> ap,
+                         WifiConstPsduMap psduMap,
+                         WifiTxVector txVector,
+                         Watt_u txPower);
+
+    bool m_sentData{false}; ///< Whether the AP sent the data MPDU
+};
+
+TxopDurationIdTest::TxopDurationIdTest()
+    : TestCase("Duration field covers the Ack when the first MPDU exceeds the TXOP limit")
+{
+}
+
+void
+TxopDurationIdTest::DoRun()
+{
+    NodeContainer nodes(2);
+    MobilityHelper mobility;
+    mobility.SetMobilityModel("ns3::ConstantPositionMobilityModel");
+    mobility.Install(nodes);
+
+    WifiHelper wifi;
+    wifi.SetStandard(WIFI_STANDARD_80211g);
+    wifi.SetRemoteStationManager("ns3::ConstantRateWifiManager",
+                                 "DataMode",
+                                 StringValue("DsssRate1Mbps"));
+
+    YansWifiPhyHelper phy;
+    phy.SetChannel(YansWifiChannelHelper::Default().Create());
+    WifiMacHelper mac;
+    const Ssid ssid("wifi-txop-duration-id");
+    mac.SetType("ns3::ApWifiMac",
+                "Ssid",
+                SsidValue(ssid),
+                "QosSupported",
+                BooleanValue(true),
+                "BeaconGeneration",
+                BooleanValue(false));
+    auto ap = DynamicCast<WifiNetDevice>(wifi.Install(phy, mac, nodes.Get(0)).Get(0));
+    mac.SetType("ns3::StaWifiMac", "Ssid", SsidValue(ssid), "QosSupported", BooleanValue(true));
+    auto sta = DynamicCast<WifiNetDevice>(wifi.Install(phy, mac, nodes.Get(1)).Get(0));
+    WifiStaticSetupHelper::SetStaticAssociation(ap, sta);
+    ap->GetMac()->GetQosTxop(AC_BE)->SetTxopLimit(MicroSeconds(3264));
+
+    ap->GetPhy()->TraceConnectWithoutContext(
+        "PhyTxPsduBegin",
+        MakeCallback(&TxopDurationIdTest::CheckDurationId, this).Bind(ap));
+
+    Simulator::ScheduleNow([=] {
+        auto packet = Create<Packet>(1500);
+        SocketPriorityTag priority;
+        packet->AddPacketTag(priority);
+        ap->Send(packet, sta->GetAddress(), 1);
+    });
+    Simulator::Stop(Seconds(1));
+    Simulator::Run();
+    NS_TEST_EXPECT_MSG_EQ(m_sentData, true, "The AP should transmit the data MPDU");
+    Simulator::Destroy();
+}
+
+void
+TxopDurationIdTest::CheckDurationId(Ptr<WifiNetDevice> ap,
+                                    WifiConstPsduMap psduMap,
+                                    WifiTxVector txVector,
+                                    Watt_u /* txPower */)
+{
+    const auto psdu = psduMap.cbegin()->second;
+    const auto& header = psdu->GetHeader(0);
+    if (!header.IsQosData())
+    {
+        return;
+    }
+
+    m_sentData = true;
+    const auto phy = ap->GetPhy();
+    const auto band = phy->GetPhyBand();
+    const auto txopLimit = ap->GetMac()->GetQosTxop(AC_VO)->GetTxopLimit();
+    const auto txDuration = WifiPhy::CalculateTxDuration(psdu, txVector, band);
+    NS_TEST_EXPECT_MSG_GT(txDuration, txopLimit, "The data MPDU should exceed the TXOP limit");
+
+    const auto ackTxVector =
+        ap->GetRemoteStationManager()->GetAckTxVector(header.GetAddr1(), txVector);
+    const auto ackTime =
+        phy->GetSifs() + WifiPhy::CalculateTxDuration(GetAckSize(), ackTxVector, band);
+    NS_TEST_EXPECT_MSG_EQ(header.GetDuration(),
+                          ackTime,
+                          "Duration/ID should cover SIFS and the Ack");
+}
+
+/**
+ * @ingroup wifi-test
+ * @ingroup tests
+ *
  * @brief wifi TXOP Test Suite
  */
 class WifiTxopTestSuite : public TestSuite
@@ -1973,6 +2088,8 @@ WifiTxopTestSuite::WifiTxopTestSuite()
     {
         AddTestCase(new PifsRecoveryTest(keepProtected), TestCase::Duration::QUICK);
     }
+
+    AddTestCase(new TxopDurationIdTest, TestCase::Duration::QUICK);
 }
 
 static WifiTxopTestSuite g_wifiTxopTestSuite; ///< the test suite
