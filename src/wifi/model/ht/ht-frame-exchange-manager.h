@@ -218,15 +218,6 @@ class WIFI_EXPORT HtFrameExchangeManager : public QosFrameExchangeManager
     Ptr<BlockAckManager> GetBaManager(uint8_t tid) const;
 
     /**
-     * Compute how to set the Duration/ID field of PSDUs that do not include fragments.
-     *
-     * @param txDuration the duration of the PSDU transmission
-     * @param txParams the TX parameters used to send the PSDU
-     * @return the value for the Duration/ID field
-     */
-    virtual Time GetPsduDurationId(Time txDuration, const WifiTxParameters& txParams) const;
-
-    /**
      * Send a PSDU (A-MPDU or BlockAckReq frame) requesting a BlockAck frame or
      * a BlockAckReq frame followed by a BlockAck frame for the acknowledgment.
      * Note that <i>txParams</i> is moved to m_txParams and hence is left in an

@@ -335,29 +335,14 @@ HeFrameExchangeManager::GetMuRtsDurationId(uint32_t muRtsSize,
 
     WifiTxVector txVector;
     txVector.SetMode(GetCtsModeAfterMuRts());
+    // the Duration/ID for the single protection case is computed by the base class version of
+    // GetRtsDurationId()
     const auto singleDurationId =
-        VhtFrameExchangeManager::GetRtsDurationId(txVector, txDuration, response);
+        FrameExchangeManager::GetRtsDurationId(txVector, txDuration, response);
+    const auto muRtsTxDuration =
+        WifiPhy::CalculateTxDuration(muRtsSize, muRtsTxVector, m_phy->GetPhyBand());
 
-    if (m_edca->GetTxopLimit(m_linkId).IsZero())
-    {
-        return singleDurationId;
-    }
-
-    // under multiple protection settings, if the TXOP limit is not null, Duration/ID
-    // is set to cover the remaining TXOP time (Sec. 9.2.5.2 of 802.11-2016).
-    // The TXOP holder may exceed the TXOP limit in some situations (Sec. 10.22.2.8
-    // of 802.11-2016)
-    auto duration =
-        std::max(m_edca->GetRemainingTxop(m_linkId) -
-                     WifiPhy::CalculateTxDuration(muRtsSize, muRtsTxVector, m_phy->GetPhyBand()),
-                 Seconds(0));
-
-    if (m_protectSingleExchange)
-    {
-        duration = std::min(duration, singleDurationId + m_singleExchangeProtectionSurplus);
-    }
-
-    return duration;
+    return GetQosDurationId(singleDurationId, muRtsTxDuration);
 }
 
 void
@@ -628,7 +613,8 @@ HeFrameExchangeManager::SendPsduMap()
                                                            m_phy->GetPhyBand());
             // update acknowledgmentTime to correctly set the Duration/ID
             *acknowledgment->acknowledgmentTime -= (m_phy->GetSifs() + txDuration);
-            m_triggerFrame->GetHeader().SetDuration(GetPsduDurationId(txDuration, m_txParams));
+            m_triggerFrame->GetHeader().SetDuration(
+                GetQosDurationId(*acknowledgment->acknowledgmentTime, txDuration));
 
             responseTxVector =
                 &acknowledgment->stationsReplyingWithBlockAck.begin()->second.blockAckTxVector;
@@ -794,7 +780,8 @@ HeFrameExchangeManager::SendPsduMap()
             WifiPhy::CalculateTxDuration(psduMap, m_txParams.m_txVector, m_phy->GetPhyBand());
 
         // Set Duration/ID
-        Time durationId = GetPsduDurationId(txDuration, m_txParams);
+        auto durationId =
+            GetQosDurationId(*m_txParams.m_acknowledgment->acknowledgmentTime, txDuration);
 
         if (m_continueTxopAfterBsrpTf && m_edca && m_edca->GetTxopLimit(m_linkId).IsZero() &&
             timerType == WifiTxTimer::WAIT_QOS_NULL_AFTER_BSRP_TF)
@@ -1797,19 +1784,7 @@ HeFrameExchangeManager::SendMultiStaBlockAck(const WifiTxParameters& txParams, T
      */
     NS_ASSERT(m_edca);
     const auto singleDurationId = Max(durationId - m_phy->GetSifs() - txDuration, Seconds(0));
-    if (m_edca->GetTxopLimit(m_linkId).IsZero()) // single protection settings
-    {
-        psdu->SetDuration(singleDurationId);
-    }
-    else // multiple protection settings
-    {
-        auto duration = Max(m_edca->GetRemainingTxop(m_linkId) - txDuration, Seconds(0));
-        if (m_protectSingleExchange)
-        {
-            duration = std::min(duration, singleDurationId + m_singleExchangeProtectionSurplus);
-        }
-        psdu->SetDuration(duration);
-    }
+    psdu->SetDuration(GetQosDurationId(singleDurationId, txDuration));
 
     psdu->GetPayload(0)->AddPacketTag(m_muSnrTag);
 

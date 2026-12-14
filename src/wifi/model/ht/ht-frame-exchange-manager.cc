@@ -1132,37 +1132,6 @@ HtFrameExchangeManager::ReleaseSequenceNumbers(Ptr<const WifiPsdu> psdu) const
     } while (mpduIt != psdu->begin());
 }
 
-Time
-HtFrameExchangeManager::GetPsduDurationId(Time txDuration, const WifiTxParameters& txParams) const
-{
-    NS_LOG_FUNCTION(this << txDuration << &txParams);
-
-    NS_ASSERT(txParams.m_acknowledgment &&
-              txParams.m_acknowledgment->acknowledgmentTime.has_value());
-
-    const auto singleDurationId = *txParams.m_acknowledgment->acknowledgmentTime;
-
-    // m_edca is null if we were given the right to transmit a frame (e.g., we received a PS-Poll
-    // frame); in such a case, use the Duration/ID value for the single protection case
-    if (!m_edca || m_edca->GetTxopLimit(m_linkId).IsZero())
-    {
-        return singleDurationId;
-    }
-
-    // under multiple protection settings, if the TXOP limit is not null, Duration/ID
-    // is set to cover the remaining TXOP time (Sec. 9.2.5.2 of 802.11-2016).
-    // The TXOP holder may exceed the TXOP limit in some situations (Sec. 10.22.2.8
-    // of 802.11-2016)
-    auto duration = std::max(m_edca->GetRemainingTxop(m_linkId) - txDuration, Seconds(0));
-
-    if (m_protectSingleExchange)
-    {
-        duration = std::min(duration, singleDurationId + m_singleExchangeProtectionSurplus);
-    }
-
-    return duration;
-}
-
 void
 HtFrameExchangeManager::SendPsduWithProtection(Ptr<WifiPsdu> psdu, WifiTxParameters& txParams)
 {
@@ -1293,7 +1262,7 @@ HtFrameExchangeManager::SendPsdu()
             }
         }
 
-        m_psdu->SetDuration(GetPsduDurationId(txDuration, m_txParams));
+        m_psdu->SetDuration(GetQosDurationId(Time{0}, txDuration));
         Simulator::Schedule(txDuration, [=, this]() {
             if ((!m_apMac || !m_apMac->UseGcr(m_psdu->GetHeader(0))) &&
                 (tids.empty() ||
@@ -1308,7 +1277,8 @@ HtFrameExchangeManager::SendPsdu()
     }
     else if (m_txParams.m_acknowledgment->method == WifiAcknowledgment::BLOCK_ACK)
     {
-        m_psdu->SetDuration(GetPsduDurationId(txDuration, m_txParams));
+        m_psdu->SetDuration(
+            GetQosDurationId(*m_txParams.m_acknowledgment->acknowledgmentTime, txDuration));
 
         // the timeout duration is "aSIFSTime + aSlotTime + aRxPHYStartDelay, starting
         // at the PHY-TXEND.confirm primitive" (section 10.3.2.9 or 10.22.2.2 of 802.11-2016).
@@ -1330,7 +1300,8 @@ HtFrameExchangeManager::SendPsdu()
     }
     else if (m_txParams.m_acknowledgment->method == WifiAcknowledgment::BAR_BLOCK_ACK)
     {
-        m_psdu->SetDuration(GetPsduDurationId(txDuration, m_txParams));
+        m_psdu->SetDuration(
+            GetQosDurationId(*m_txParams.m_acknowledgment->acknowledgmentTime, txDuration));
 
         // schedule the transmission of a BAR in a SIFS
         const auto tids = m_psdu->GetTids();

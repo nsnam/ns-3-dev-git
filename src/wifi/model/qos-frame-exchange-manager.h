@@ -247,6 +247,15 @@ class WIFI_EXPORT QosFrameExchangeManager : public FrameExchangeManager
     /// @return the TXNAV
     Time GetTxNav() const;
 
+    /**
+     * Get the value for the Duration/ID field of a frame sent by a QoS STA that is the TXOP holder.
+     *
+     * @param singleDurationId the Duration/ID value to use in case of single protection settings
+     * @param txDuration the TX duration of the frame for which the Duration/ID value is computed
+     * @return the value for the Duration/ID field
+     */
+    Time GetQosDurationId(const Time& singleDurationId, const Time& txDuration) const;
+
     Ptr<QosTxop> m_edca;                      //!< the EDCAF that gained channel access
     std::optional<Mac48Address> m_txopHolder; //!< MAC address of the TXOP holder
     bool m_setQosQueueSize;                   /**< whether to set the Queue Size subfield of the

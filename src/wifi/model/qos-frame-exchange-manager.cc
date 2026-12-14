@@ -569,37 +569,45 @@ QosFrameExchangeManager::GetFrameDurationId(const WifiMacHeader& header,
     const auto singleDurationId =
         FrameExchangeManager::GetFrameDurationId(header, size, txParams, fragmentedPacket);
 
-    // TODO This will be removed once no Txop is installed on a QoS station
-    if (!m_edca)
+    // use single protection to transmit (Re)Association Request/Response or Probe Request/Response
+    if (header.IsAssocReq() || header.IsReassocReq() || header.IsAssocResp() ||
+        header.IsReassocResp() || header.IsProbeReq() || header.IsProbeResp())
     {
         return singleDurationId;
     }
 
-    if (m_edca->GetTxopLimit(m_linkId).IsZero())
+    const auto txDuration =
+        WifiPhy::CalculateTxDuration(size, txParams.m_txVector, m_phy->GetPhyBand());
+
+    return GetQosDurationId(singleDurationId, txDuration);
+}
+
+Time
+QosFrameExchangeManager::GetQosDurationId(const Time& singleDurationId,
+                                          const Time& txDuration) const
+{
+    NS_LOG_FUNCTION(this << singleDurationId.As(Time::US) << txDuration.As(Time::US));
+
+    // m_edca may be null in case we were given the right to transmit a frame (e.g., we received a
+    // PS-Poll frame); in such a case, use the Duration/ID value for the single protection case
+    if (!m_edca || m_edca->GetTxopLimit(m_linkId).IsZero())
     {
         return singleDurationId;
     }
-
-    NS_ASSERT(txParams.m_acknowledgment &&
-              txParams.m_acknowledgment->acknowledgmentTime.has_value());
 
     // under multiple protection settings, if the TXOP limit is not null, Duration/ID
     // is set to cover the remaining TXOP time (Sec. 9.2.5.2 of 802.11-2016).
     // The TXOP holder may exceed the TXOP limit in some situations (Sec. 10.22.2.8
     // of 802.11-2016)
-    auto duration =
-        std::max(m_edca->GetRemainingTxop(m_linkId) -
-                     WifiPhy::CalculateTxDuration(size, txParams.m_txVector, m_phy->GetPhyBand()),
-                 *txParams.m_acknowledgment->acknowledgmentTime);
+    auto duration = std::max(m_edca->GetRemainingTxop(m_linkId) - txDuration, Time{0});
 
-    // use single protection to transmit Association Request/Response or Probe Request/Response
-    if (m_protectSingleExchange || header.IsAssocReq() || header.IsAssocResp() ||
-        header.IsProbeReq() || header.IsProbeResp())
+    if (m_protectSingleExchange)
     {
         duration = std::min(duration, singleDurationId + m_singleExchangeProtectionSurplus);
     }
 
-    return duration;
+    // reserve the immediate exchange even if it extends beyond the TXOP limit
+    return std::max(duration, singleDurationId);
 }
 
 Time
@@ -611,33 +619,10 @@ QosFrameExchangeManager::GetRtsDurationId(const WifiTxVector& rtsTxVector,
 
     const auto singleDurationId =
         FrameExchangeManager::GetRtsDurationId(rtsTxVector, txDuration, response);
+    const auto rtsTxDuration =
+        WifiPhy::CalculateTxDuration(GetRtsSize(), rtsTxVector, m_phy->GetPhyBand());
 
-    // TODO This will be removed once no Txop is installed on a QoS station
-    if (!m_edca)
-    {
-        return singleDurationId;
-    }
-
-    if (m_edca->GetTxopLimit(m_linkId).IsZero())
-    {
-        return singleDurationId;
-    }
-
-    // under multiple protection settings, if the TXOP limit is not null, Duration/ID
-    // is set to cover the remaining TXOP time (Sec. 9.2.5.2 of 802.11-2016).
-    // The TXOP holder may exceed the TXOP limit in some situations (Sec. 10.22.2.8
-    // of 802.11-2016)
-    auto duration =
-        std::max(m_edca->GetRemainingTxop(m_linkId) -
-                     WifiPhy::CalculateTxDuration(GetRtsSize(), rtsTxVector, m_phy->GetPhyBand()),
-                 Seconds(0));
-
-    if (m_protectSingleExchange)
-    {
-        duration = std::min(duration, singleDurationId + m_singleExchangeProtectionSurplus);
-    }
-
-    return duration;
+    return GetQosDurationId(singleDurationId, rtsTxDuration);
 }
 
 Time
@@ -649,33 +634,10 @@ QosFrameExchangeManager::GetCtsToSelfDurationId(const WifiTxVector& ctsTxVector,
 
     const auto singleDurationId =
         FrameExchangeManager::GetCtsToSelfDurationId(ctsTxVector, txDuration, response);
+    const auto ctsTxDuration =
+        WifiPhy::CalculateTxDuration(GetCtsSize(), ctsTxVector, m_phy->GetPhyBand());
 
-    // TODO This will be removed once no Txop is installed on a QoS station
-    if (!m_edca)
-    {
-        return singleDurationId;
-    }
-
-    if (m_edca->GetTxopLimit(m_linkId).IsZero())
-    {
-        return singleDurationId;
-    }
-
-    // under multiple protection settings, if the TXOP limit is not null, Duration/ID
-    // is set to cover the remaining TXOP time (Sec. 9.2.5.2 of 802.11-2016).
-    // The TXOP holder may exceed the TXOP limit in some situations (Sec. 10.22.2.8
-    // of 802.11-2016)
-    auto duration =
-        std::max(m_edca->GetRemainingTxop(m_linkId) -
-                     WifiPhy::CalculateTxDuration(GetCtsSize(), ctsTxVector, m_phy->GetPhyBand()),
-                 Seconds(0));
-
-    if (m_protectSingleExchange)
-    {
-        duration = std::min(duration, singleDurationId + m_singleExchangeProtectionSurplus);
-    }
-
-    return duration;
+    return GetQosDurationId(singleDurationId, ctsTxDuration);
 }
 
 void
