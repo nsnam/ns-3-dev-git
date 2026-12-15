@@ -1006,7 +1006,9 @@ BlockAckManager::ScheduleBar(const CtrlBAckRequestHeader& reqHdr, const WifiMacH
     Ptr<WifiMpdu> item = nullptr;
 
     // if a BAR for the given agreement is present, replace it with the new one
-    while ((item = m_queue->PeekByQueueId(queueId, item)))
+    while (
+        (item =
+             m_queue->PeekByQueueId(queueId, item, std::nullopt, WIFI_QUEUE_SCHED_ALL_REASONS_SET)))
     {
         if (item->GetHeader().IsBlockAckReq() && item->GetHeader().GetAddr1() == hdr.GetAddr1())
         {

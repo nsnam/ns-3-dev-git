@@ -194,7 +194,12 @@ WifiDefaultAckManager::ExistInflightOnSameLink(Ptr<const WifiMpdu> mpdu) const
     auto mpduDist = agreement->get().GetDistance(mpdu->GetHeader().GetSequenceNumber());
     const auto src = m_mac->GetFrameExchangeManager(m_linkId)->GetAddress();
 
-    Ptr<WifiMpdu> item = queue->PeekByTidAndAddress(tid, origReceiver, src);
+    auto item = queue->PeekByTidAndAddress(tid,
+                                           origReceiver,
+                                           src,
+                                           nullptr,
+                                           std::nullopt,
+                                           WIFI_QUEUE_SCHED_ALL_REASONS_SET);
 
     while (item)
     {
@@ -213,7 +218,12 @@ WifiDefaultAckManager::ExistInflightOnSameLink(Ptr<const WifiMpdu> mpdu) const
             NS_LOG_DEBUG("Found MPDU inflight on the same link");
             return true;
         }
-        item = queue->PeekByTidAndAddress(tid, origReceiver, src, item);
+        item = queue->PeekByTidAndAddress(tid,
+                                          origReceiver,
+                                          src,
+                                          item,
+                                          std::nullopt,
+                                          WIFI_QUEUE_SCHED_ALL_REASONS_SET);
     }
     NS_ABORT_MSG("Should not get here");
     return false;

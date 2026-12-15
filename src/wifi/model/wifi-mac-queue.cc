@@ -11,7 +11,6 @@
 
 #include "wifi-mac-queue.h"
 
-#include "wifi-mac-queue-scheduler.h"
 #include "wifi-utils.h"
 
 #include "ns3/simulator.h"
@@ -298,11 +297,12 @@ WifiMacQueue::Peek() const
 }
 
 Ptr<WifiMpdu>
-WifiMacQueue::Peek(std::optional<uint8_t> linkId) const
+WifiMacQueue::Peek(std::optional<linkId_t> linkId,
+                   const WifiQueueSchedulerLinkMask& ignoredReasons) const
 {
-    NS_LOG_FUNCTION(this);
+    NS_LOG_FUNCTION(this << linkId << ignoredReasons);
 
-    auto queueId = m_scheduler->GetNext(m_ac, linkId);
+    auto queueId = m_scheduler->GetNext(m_ac, linkId, ignoredReasons);
 
     if (!queueId.has_value())
     {
@@ -317,9 +317,11 @@ Ptr<WifiMpdu>
 WifiMacQueue::PeekByTidAndAddress(uint8_t tid,
                                   Mac48Address dest,
                                   std::optional<Mac48Address> src,
-                                  Ptr<const WifiMpdu> item) const
+                                  Ptr<const WifiMpdu> item,
+                                  std::optional<linkId_t> linkId,
+                                  const WifiQueueSchedulerLinkMask& ignoredReasons) const
 {
-    NS_LOG_FUNCTION(this << +tid << dest << item);
+    NS_LOG_FUNCTION(this << tid << dest << src << item << linkId << ignoredReasons);
     NS_ASSERT_MSG(!dest.IsGroup() || src.has_value(),
                   "The source address must be specified for group addressed packets");
 
@@ -328,13 +330,16 @@ WifiMacQueue::PeekByTidAndAddress(uint8_t tid,
             ? MakeWifiBroadcastQueueId(WIFI_QOSDATA_QUEUE, *src, tid)
             : (dest.IsGroup() ? MakeWifiGroupcastQueueId(WIFI_QOSDATA_QUEUE, dest, *src, tid)
                               : MakeWifiUnicastQueueId(WIFI_QOSDATA_QUEUE, dest, tid));
-    return PeekByQueueId(queueId, item);
+    return PeekByQueueId(queueId, item, linkId, ignoredReasons);
 }
 
 Ptr<WifiMpdu>
-WifiMacQueue::PeekByQueueId(const WifiContainerQueueId& queueId, Ptr<const WifiMpdu> item) const
+WifiMacQueue::PeekByQueueId(const WifiContainerQueueId& queueId,
+                            Ptr<const WifiMpdu> item,
+                            std::optional<linkId_t> linkId,
+                            const WifiQueueSchedulerLinkMask& ignoredReasons) const
 {
-    NS_LOG_FUNCTION(this << queueId << item);
+    NS_LOG_FUNCTION(this << queueId << item << linkId << ignoredReasons);
     NS_ASSERT(!item || (item->IsQueued() && WifiMacQueueContainer::GetQueueId(item) == queueId));
 
     // Remove MPDUs with expired lifetime if we are looking for the first MPDU in the queue
@@ -343,27 +348,31 @@ WifiMacQueue::PeekByQueueId(const WifiContainerQueueId& queueId, Ptr<const WifiM
         ExtractExpiredMpdus(queueId);
     }
 
-    auto it = (item ? std::next(GetIt(item)) : GetContainer().GetQueue(queueId).cbegin());
-
-    if (it == GetContainer().GetQueue(queueId).cend())
+    if (m_scheduler->IsQueueEligible(m_ac, queueId, linkId, ignoredReasons))
     {
-        NS_LOG_DEBUG("The queue is empty");
-        return nullptr;
+        const auto it = (item ? std::next(GetIt(item)) : GetContainer().GetQueue(queueId).cbegin());
+        if (it != GetContainer().GetQueue(queueId).cend())
+        {
+            return it->mpdu;
+        }
     }
 
-    return it->mpdu;
+    return nullptr;
 }
 
 Ptr<WifiMpdu>
-WifiMacQueue::PeekFirstAvailable(uint8_t linkId, Ptr<const WifiMpdu> item) const
+WifiMacQueue::PeekFirstAvailable(linkId_t linkId,
+                                 Ptr<const WifiMpdu> item,
+                                 const WifiQueueSchedulerLinkMask& ignoredReasons) const
 {
-    NS_LOG_FUNCTION(this << +linkId << item);
+    NS_LOG_FUNCTION(this << linkId << item << ignoredReasons);
     NS_ASSERT(!item || item->IsQueued());
 
     if (item)
     {
         // check if there are other MPDUs in the same container queue as item
-        auto mpdu = PeekByQueueId(WifiMacQueueContainer::GetQueueId(item), item);
+        auto mpdu =
+            PeekByQueueId(WifiMacQueueContainer::GetQueueId(item), item, linkId, ignoredReasons);
 
         if (mpdu)
         {
@@ -375,11 +384,14 @@ WifiMacQueue::PeekFirstAvailable(uint8_t linkId, Ptr<const WifiMpdu> item) const
 
     if (item)
     {
-        queueId = m_scheduler->GetNext(m_ac, linkId, WifiMacQueueContainer::GetQueueId(item));
+        queueId = m_scheduler->GetNext(m_ac,
+                                       linkId,
+                                       WifiMacQueueContainer::GetQueueId(item),
+                                       ignoredReasons);
     }
     else
     {
-        queueId = m_scheduler->GetNext(m_ac, linkId);
+        queueId = m_scheduler->GetNext(m_ac, linkId, ignoredReasons);
     }
 
     if (!queueId.has_value())

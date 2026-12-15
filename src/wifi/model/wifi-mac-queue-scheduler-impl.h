@@ -155,6 +155,11 @@ class WifiMacQueueSchedulerImpl : public WifiMacQueueScheduler
     std::optional<WifiQueueSchedulerLinkMask> GetQueueLinkMask(AcIndex ac,
                                                                const WifiContainerQueueId& queueId,
                                                                linkId_t linkId) const final;
+    /** @copydoc ns3::WifiMacQueueScheduler::IsQueueEligible */
+    bool IsQueueEligible(AcIndex ac,
+                         const WifiContainerQueueId& queueId,
+                         std::optional<linkId_t> linkId,
+                         const WifiQueueSchedulerLinkMask& ignoredReasons) const final;
     /** @copydoc ns3::WifiMacQueueScheduler::ResetQueueInfo */
     void ResetQueueInfo(AcIndex ac, const WifiContainerQueueId& queueId) final;
     /** @copydoc ns3::WifiMacQueueScheduler::ChangeQueueIdAddress */
@@ -851,6 +856,35 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::GetQueueLinkMask(AcIndex ac,
 }
 
 template <class Priority, class Compare>
+bool
+WifiMacQueueSchedulerImpl<Priority, Compare>::IsQueueEligible(
+    AcIndex ac,
+    const WifiContainerQueueId& queueId,
+    std::optional<linkId_t> linkId,
+    const WifiQueueSchedulerLinkMask& ignoredReasons) const
+{
+    NS_LOG_FUNCTION(this << ac << queueId << linkId << ignoredReasons);
+
+    if (ignoredReasons.all())
+    {
+        return true;
+    }
+
+    if (const auto queueInfoIt = m_perAcInfo[ac].queueInfoMap.find(queueId);
+        queueInfoIt != m_perAcInfo[ac].queueInfoMap.cend())
+    {
+        return std::any_of(queueInfoIt->second.linkIds.cbegin(),
+                           queueInfoIt->second.linkIds.cend(),
+                           [&linkId, consideredReasons = ~ignoredReasons](const auto& linkIdMask) {
+                               return (!linkId.has_value() || linkId == linkIdMask.first) &&
+                                      (linkIdMask.second & consideredReasons).none();
+                           });
+    }
+
+    return false;
+}
+
+template <class Priority, class Compare>
 void
 WifiMacQueueSchedulerImpl<Priority, Compare>::ResetQueueInfo(AcIndex ac,
                                                              const WifiContainerQueueId& queueId)
@@ -944,16 +978,9 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::DoGetNext(
     while (sortedQueuesIt != m_perAcInfo[ac].sortedQueues.end())
     {
         const auto& queueInfoPair = sortedQueuesIt->second.get();
-        const auto& linkIds = queueInfoPair.second.linkIds;
-        typename std::decay_t<decltype(linkIds)>::const_iterator linkIt;
+        const auto queueId = queueInfoPair.first;
 
-        if (ignoredReasons.all() ||
-            std::any_of(linkIds.cbegin(),
-                        linkIds.cend(),
-                        [&linkId, consideredReasons = ~ignoredReasons](const auto& linkIdMask) {
-                            return (!linkId.has_value() || linkId == linkIdMask.first) &&
-                                   (linkIdMask.second & consideredReasons).none();
-                        }))
+        if (IsQueueEligible(ac, queueId, linkId, ignoredReasons))
         {
             // Remove packets with expired lifetime from this queue.
             // In case the queue becomes empty, the queue is removed from the sorted
@@ -965,7 +992,6 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::DoGetNext(
                 prevQueueIt = std::prev(sortedQueuesIt);
             }
 
-            const auto queueId = queueInfoPair.first;
             GetWifiMacQueue(ac)->ExtractExpiredMpdus(queueId);
 
             if (GetWifiMacQueue(ac)->GetNBytes(queueId) == 0)
@@ -1022,7 +1048,10 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::HasToDropBeforeEnqueue(AcIndex ac,
 
             // do not drop frames that are inflight or to be retransmitted
             Ptr<WifiMpdu> item;
-            while ((item = queue->PeekByQueueId(queueInfo.get().first, item)))
+            while ((item = queue->PeekByQueueId(queueInfo.get().first,
+                                                item,
+                                                std::nullopt,
+                                                WIFI_QUEUE_SCHED_ALL_REASONS_SET)))
             {
                 if (!item->IsInFlight() && !item->GetHeader().IsRetry())
                 {

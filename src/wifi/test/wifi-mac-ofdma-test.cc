@@ -660,7 +660,9 @@ OfdmaAckSequenceTest::Transmit(std::string context,
             while ((mpdu = queue->PeekByTidAndAddress(i * 2,
                                                       staDev->GetMac()->GetAddress(),
                                                       std::nullopt,
-                                                      lastInFlight)) != nullptr)
+                                                      lastInFlight,
+                                                      std::nullopt,
+                                                      WIFI_QUEUE_SCHED_ALL_REASONS_SET)) != nullptr)
             {
                 if (mpdu->IsInFlight())
                 {

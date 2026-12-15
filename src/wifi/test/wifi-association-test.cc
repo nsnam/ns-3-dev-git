@@ -897,11 +897,14 @@ WifiDisassocAndReassocTest::InsertEvents()
                 const auto queueId =
                     MakeWifiUnicastQueueId(WIFI_CTL_QUEUE,
                                            m_ap1Mac->GetFrameExchangeManager(i)->GetAddress());
-                NS_TEST_EXPECT_MSG_EQ(
-                    (m_staMac->GetTxopQueue(AC_BE)->PeekByQueueId(queueId) == nullptr),
-                    !hasBlockAckReq,
-                    "Expected" << (hasBlockAckReq ? "" : " no") << " BlockAckReq in queue "
-                               << queueId);
+                NS_TEST_EXPECT_MSG_EQ((m_staMac->GetTxopQueue(AC_BE)->PeekByQueueId(
+                                           queueId,
+                                           nullptr,
+                                           std::nullopt,
+                                           WIFI_QUEUE_SCHED_ALL_REASONS_SET) == nullptr),
+                                      !hasBlockAckReq,
+                                      "Expected" << (hasBlockAckReq ? "" : " no")
+                                                 << " BlockAckReq in queue " << queueId);
             }
         });
 

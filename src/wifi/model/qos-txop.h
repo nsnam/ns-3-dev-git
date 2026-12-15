@@ -14,7 +14,7 @@
 #include "block-ack-manager.h"
 #include "qos-utils.h"
 #include "txop.h"
-#include "wifi-mac-queue-container.h"
+#include "wifi-mac-queue-scheduler.h"
 
 #include "ns3/traced-value.h"
 #include "ns3/wifi-export.h"
@@ -262,11 +262,13 @@ class WIFI_EXPORT QosTxop : public Txop
      * @param linkId the ID of the given link
      * @param queueId the container queue ID
      * @param mpdu the MPDU after which the search starts from
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the peeked frame.
      */
     Ptr<WifiMpdu> PeekNextMpdu(linkId_t linkId,
                                const std::optional<WifiContainerQueueId>& queueId = std::nullopt,
-                               Ptr<const WifiMpdu> mpdu = nullptr);
+                               Ptr<const WifiMpdu> mpdu = nullptr,
+                               const WifiQueueSchedulerLinkMask& ignoredReasons = {});
 
     /**
      * Peek the next frame to transmit on the given link to the given receiver and of the given TID
@@ -280,12 +282,14 @@ class WIFI_EXPORT QosTxop : public Txop
      * @param tid traffic ID.
      * @param recipient the receiver station address.
      * @param mpdu the MPDU after which the search starts from
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @returns the peeked frame.
      */
     Ptr<WifiMpdu> PeekNextMpdu(linkId_t linkId,
                                tid_t tid,
                                Mac48Address recipient,
-                               Ptr<const WifiMpdu> mpdu = nullptr);
+                               Ptr<const WifiMpdu> mpdu = nullptr,
+                               const WifiQueueSchedulerLinkMask& ignoredReasons = {});
     /**
      * Prepare the frame to transmit on the given link starting from the MPDU that has been
      * previously peeked by calling PeekNextMpdu. A frame is only returned if it meets the

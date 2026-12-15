@@ -327,7 +327,9 @@ WifiRetransmitTest::CheckValues(const std::map<uint16_t, uint32_t>& seqNoRetryCo
                               << psduNumber);
 
     Ptr<WifiMpdu> mpdu;
-    while ((mpdu = staQueue->PeekByQueueId(queueId, mpdu)))
+    while ((
+        mpdu =
+            staQueue->PeekByQueueId(queueId, mpdu, std::nullopt, WIFI_QUEUE_SCHED_ALL_REASONS_SET)))
     {
         const auto seqNo = mpdu->GetHeader().GetSequenceNumber();
         const auto it = seqNoRetryCountMap.find(seqNo);

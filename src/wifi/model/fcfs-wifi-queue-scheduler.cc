@@ -42,7 +42,10 @@ FcfsWifiQueueScheduler::DoNotifyEnqueue(AcIndex ac, Ptr<WifiMpdu> mpdu)
     const auto queueId = WifiMacQueueContainer::GetQueueId(mpdu);
 
     // priority is determined by the head of the queue
-    auto item = GetWifiMacQueue(ac)->PeekByQueueId(queueId);
+    auto item = GetWifiMacQueue(ac)->PeekByQueueId(queueId,
+                                                   nullptr,
+                                                   std::nullopt,
+                                                   WIFI_QUEUE_SCHED_ALL_REASONS_SET);
     NS_ASSERT(item);
 
     SetPriority(ac, queueId, {item->GetTimestamp(), queueId.type});
@@ -62,7 +65,10 @@ FcfsWifiQueueScheduler::DoNotifyDequeue(AcIndex ac, const std::list<Ptr<WifiMpdu
 
     for (const auto& queueId : queueIds)
     {
-        if (auto item = GetWifiMacQueue(ac)->PeekByQueueId(queueId))
+        if (auto item = GetWifiMacQueue(ac)->PeekByQueueId(queueId,
+                                                           nullptr,
+                                                           std::nullopt,
+                                                           WIFI_QUEUE_SCHED_ALL_REASONS_SET))
         {
             SetPriority(ac, queueId, {item->GetTimestamp(), queueId.type});
         }
@@ -83,7 +89,10 @@ FcfsWifiQueueScheduler::DoNotifyRemove(AcIndex ac, const std::list<Ptr<WifiMpdu>
 
     for (const auto& queueId : queueIds)
     {
-        if (auto item = GetWifiMacQueue(ac)->PeekByQueueId(queueId))
+        if (auto item = GetWifiMacQueue(ac)->PeekByQueueId(queueId,
+                                                           nullptr,
+                                                           std::nullopt,
+                                                           WIFI_QUEUE_SCHED_ALL_REASONS_SET))
         {
             SetPriority(ac, queueId, {item->GetTimestamp(), queueId.type});
         }

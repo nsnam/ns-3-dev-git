@@ -290,6 +290,22 @@ class WIFI_EXPORT WifiMacQueueScheduler : public Object
         linkId_t linkId) const = 0;
 
     /**
+     * Check whether the container queue has an eligible link after applying the ignore mask.
+     * When all blocking reasons are ignored, return true without checking for a queue or link
+     * entry.
+     *
+     * @param ac the given Access Category
+     * @param queueId the ID of the given container queue
+     * @param linkId the link to check, or std::nullopt to check for any eligible link
+     * @param ignoredReasons mask of the link blocking reasons to ignore
+     * @return true if a matching link has no remaining block, or if all reasons are ignored
+     */
+    virtual bool IsQueueEligible(AcIndex ac,
+                                 const WifiContainerQueueId& queueId,
+                                 std::optional<linkId_t> linkId,
+                                 const WifiQueueSchedulerLinkMask& ignoredReasons) const = 0;
+
+    /**
      * If a container queue having the given ID exists, reset the information that indicates which
      * links can be used to transmit the packets stored in the container queue and for which reason
      * (if any) transmission on each such links is blocked. Otherwise, do nothing.

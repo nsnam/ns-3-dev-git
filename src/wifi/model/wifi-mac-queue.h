@@ -13,7 +13,7 @@
 #define WIFI_MAC_QUEUE_H
 
 #include "qos-utils.h"
-#include "wifi-mac-queue-container.h"
+#include "wifi-mac-queue-scheduler.h"
 #include "wifi-mpdu.h"
 
 #include "ns3/queue.h"
@@ -25,8 +25,6 @@
 
 namespace ns3
 {
-
-class WifiMacQueueScheduler;
 
 // The following explicit template instantiation declaration prevents modules
 // including this header file from implicitly instantiating Queue<WifiMpdu>.
@@ -131,20 +129,26 @@ class WIFI_EXPORT WifiMacQueue : public Queue<WifiMpdu, ns3::WifiMacQueueContain
      */
     Ptr<const WifiMpdu> Peek() const override;
     /**
-     * Peek the packet in the front of the queue for transmission on the given
-     * link (if any). The packet is not removed.
+     * Peek the packet in the front of the queue for transmission on the given link (if any). Queues
+     * containing MPDUs that cannot be sent over the given link, if any, or on any link, otherwise,
+     * for a blocking reason (that has not to be ignored) are skipped. The packet is not removed.
      *
      * @param linkId the ID of the link onto which we can transmit a packet
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the packet
      */
-    Ptr<WifiMpdu> Peek(std::optional<uint8_t> linkId) const;
+    Ptr<WifiMpdu> Peek(std::optional<linkId_t> linkId,
+                       const WifiQueueSchedulerLinkMask& ignoredReasons = {}) const;
     /**
      * Search and return, if present in the queue, the first packet having the receiver address
      * equal to <i>dest</i>, the transmitter address equal to <i>src</i> ONLY in case the receiver
      * is a group address, and TID equal to <i>tid</i>. If <i>item</i> is not a null pointer, the
      * search starts from the packet following <i>item</i> in the queue; otherwise, the search
-     * starts from the head of the queue. This method does not remove the packet from the queue. It
-     * is typically used by ns3::QosTxop in order to perform correct MSDU aggregation (A-MSDU).
+     * starts from the head of the queue. If the MPDUs with the given addresses and TID cannot be
+     * sent over the given link, if any, or on any link, otherwise, for a blocking reason (that has
+     * not to be ignored), no MPDU is returned. This method does not remove the packet from the
+     * queue. It is typically used by ns3::QosTxop in order to perform correct MSDU aggregation
+     * (A-MSDU).
      *
      * Note that the source address is a link address and is required for group addressed packets
      * because group addressed packets are duplicated for every link, hence the source address is
@@ -154,13 +158,17 @@ class WIFI_EXPORT WifiMacQueue : public Queue<WifiMpdu, ns3::WifiMacQueueContain
      * @param dest the given destination
      * @param src the given source link address, checked ONLY if the destination is a group address
      * @param item the item after which the search starts from
+     * @param linkId the ID of the link onto which we can transmit a packet
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      *
      * @return the peeked packet or nullptr if no packet was found
      */
     Ptr<WifiMpdu> PeekByTidAndAddress(uint8_t tid,
                                       Mac48Address dest,
                                       std::optional<Mac48Address> src = std::nullopt,
-                                      Ptr<const WifiMpdu> item = nullptr) const;
+                                      Ptr<const WifiMpdu> item = nullptr,
+                                      std::optional<linkId_t> linkId = std::nullopt,
+                                      const WifiQueueSchedulerLinkMask& ignoredReasons = {}) const;
     /**
      * Search and return the first packet present in the container queue identified
      * by the given queue ID. If <i>item</i> is a null pointer, the search starts from
@@ -169,27 +177,38 @@ class WIFI_EXPORT WifiMacQueue : public Queue<WifiMpdu, ns3::WifiMacQueueContain
      * expired lifetime). If <i>item</i> is not a null pointer, the search starts from
      * the packet following <i>item</i> in the container queue (and we do not check for
      * expired lifetime because we assume that a previous call was made with a null
-     * pointer as argument, which removed the MPDUs with expired lifetime).
+     * pointer as argument, which removed the MPDUs with expired lifetime). If the MPDUs
+     * in the given container queue cannot be sent over the given link, if any, or on any link,
+     * otherwise, for a blocking reason (that has not to be ignored), no MPDU is returned.
      *
      * @param queueId the given queue ID
      * @param item the item after which the search starts from
+     * @param linkId the ID of the link onto which we can transmit a packet
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the peeked packet or nullptr if no packet was found
      */
     Ptr<WifiMpdu> PeekByQueueId(const WifiContainerQueueId& queueId,
-                                Ptr<const WifiMpdu> item = nullptr) const;
+                                Ptr<const WifiMpdu> item = nullptr,
+                                std::optional<linkId_t> linkId = std::nullopt,
+                                const WifiQueueSchedulerLinkMask& ignoredReasons = {}) const;
 
     /**
      * Return first available packet for transmission on the given link. If <i>item</i>
      * is not a null pointer, the search starts from the packet following <i>item</i>
-     * in the queue; otherwise, the search starts from the head of the queue.
+     * in the queue; otherwise, the search starts from the head of the queue. Queues
+     * containing MPDUs that cannot be sent over the given link, if any, or on any link,
+     * otherwise, for a blocking reason (that has not to be ignored) are skipped.
      * The packet is not removed from queue.
      *
      * @param linkId the ID of the given link
      * @param item the item after which the search starts from
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      *
      * @return the peeked packet or nullptr if no packet was found
      */
-    Ptr<WifiMpdu> PeekFirstAvailable(uint8_t linkId, Ptr<const WifiMpdu> item = nullptr) const;
+    Ptr<WifiMpdu> PeekFirstAvailable(linkId_t linkId,
+                                     Ptr<const WifiMpdu> item = nullptr,
+                                     const WifiQueueSchedulerLinkMask& ignoredReasons = {}) const;
     /**
      * Remove the packet in the front of the queue.
      *

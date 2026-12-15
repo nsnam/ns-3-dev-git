@@ -676,7 +676,10 @@ HtFrameExchangeManager::GetBar(AcIndex ac,
             {
                 const auto queueId = MakeWifiUnicastQueueId(WIFI_CTL_QUEUE, *recipientMld);
                 Ptr<WifiMpdu> otherBar;
-                while ((otherBar = queue->PeekByQueueId(queueId, otherBar)))
+                while ((otherBar = queue->PeekByQueueId(queueId,
+                                                        otherBar,
+                                                        std::nullopt,
+                                                        WIFI_QUEUE_SCHED_ALL_REASONS_SET)))
                 {
                     if (otherBar->GetHeader().IsBlockAckReq())
                     {
@@ -711,8 +714,7 @@ HtFrameExchangeManager::GetBar(AcIndex ac,
                 GetWifiRemoteStationManager()->GetMldAddress(recipient).value_or(recipient),
                 tid);
             // check if data is queued and can be transmitted on this link
-            if (queue->PeekByTidAndAddress(tid, recipient, GetAddress()) &&
-                !m_mac->GetTxBlockedOnLink(QosUtilsMapTidToAc(tid), queueId, m_linkId))
+            if (queue->PeekByQueueId(queueId, nullptr, m_linkId))
             {
                 auto [reqHdr, hdr] = m_mac->GetQosTxop(ac)->PrepareBlockAckRequest(recipient, tid);
                 auto pkt = Create<Packet>();

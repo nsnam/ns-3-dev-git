@@ -19,7 +19,6 @@
 #include "mgt-action-headers.h"
 #include "mpdu-aggregator.h"
 #include "msdu-aggregator.h"
-#include "wifi-mac-queue-scheduler.h"
 #include "wifi-mac-queue.h"
 #include "wifi-mac-trailer.h"
 #include "wifi-phy.h"
@@ -383,9 +382,13 @@ QosTxop::IsQosOldPacket(Ptr<const WifiMpdu> mpdu) const
 }
 
 Ptr<WifiMpdu>
-QosTxop::PeekNextMpdu(linkId_t linkId, tid_t tid, Mac48Address recipient, Ptr<const WifiMpdu> mpdu)
+QosTxop::PeekNextMpdu(linkId_t linkId,
+                      tid_t tid,
+                      Mac48Address recipient,
+                      Ptr<const WifiMpdu> mpdu,
+                      const WifiQueueSchedulerLinkMask& ignoredReasons)
 {
-    NS_LOG_FUNCTION(this << linkId << tid << recipient << mpdu);
+    NS_LOG_FUNCTION(this << linkId << tid << recipient << mpdu << ignoredReasons);
 
     const auto senderLinkAddr = m_mac->GetFrameExchangeManager(linkId)->GetAddress();
 
@@ -396,28 +399,24 @@ QosTxop::PeekNextMpdu(linkId_t linkId, tid_t tid, Mac48Address recipient, Ptr<co
                    ? MakeWifiGroupcastQueueId(WIFI_QOSDATA_QUEUE, recipient, senderLinkAddr, tid)
                    : MakeWifiUnicastQueueId(WIFI_QOSDATA_QUEUE, recipient, tid));
 
-    return PeekNextMpdu(linkId, queueId, mpdu);
+    return PeekNextMpdu(linkId, queueId, mpdu, ignoredReasons);
 }
 
 Ptr<WifiMpdu>
 QosTxop::PeekNextMpdu(linkId_t linkId,
                       const std::optional<WifiContainerQueueId>& queueId,
-                      Ptr<const WifiMpdu> mpdu)
+                      Ptr<const WifiMpdu> mpdu,
+                      const WifiQueueSchedulerLinkMask& ignoredReasons)
 {
-    NS_LOG_FUNCTION(this << linkId << queueId << mpdu);
+    NS_LOG_FUNCTION(this << linkId << queueId << mpdu << ignoredReasons);
 
     // lambda to peek the next frame
-    auto peek = [this, &linkId, &queueId, &mpdu]() -> Ptr<WifiMpdu> {
+    auto peek = [this, &linkId, &queueId, &mpdu, &ignoredReasons]() -> Ptr<WifiMpdu> {
         if (!queueId.has_value()) // undefined queue ID
         {
-            return m_queue->PeekFirstAvailable(linkId, mpdu);
+            return m_queue->PeekFirstAvailable(linkId, mpdu, ignoredReasons);
         }
-        if (auto mask = m_mac->GetMacQueueScheduler()->GetQueueLinkMask(m_ac, *queueId, linkId);
-            mask && mask->none())
-        {
-            return m_queue->PeekByQueueId(*queueId, mpdu);
-        }
-        return nullptr;
+        return m_queue->PeekByQueueId(*queueId, mpdu, linkId, ignoredReasons);
     };
 
     auto item = peek();
@@ -730,7 +729,12 @@ QosTxop::GotAddBaResponse(const MgtAddBaResponseHeader& respHdr, Mac48Address re
         for (const auto linkId : m_mac->GetLinkIds())
         {
             const auto src = m_mac->GetFrameExchangeManager(linkId)->GetAddress();
-            auto peekedItem = m_queue->PeekByTidAndAddress(tid, queueRecipient, src);
+            auto peekedItem = m_queue->PeekByTidAndAddress(tid,
+                                                           queueRecipient,
+                                                           src,
+                                                           nullptr,
+                                                           std::nullopt,
+                                                           WIFI_QUEUE_SCHED_ALL_REASONS_SET);
             if (peekedItem && peekedItem->HasSeqNoAssigned())
             {
                 startingSeq = peekedItem->GetHeader().GetSequenceNumber();

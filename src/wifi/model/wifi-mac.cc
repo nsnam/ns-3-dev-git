@@ -2060,7 +2060,10 @@ WifiMac::RestoreQueuesAfterReassoc(Mac48Address remoteAddr)
     // control frames having the MLD address as transmitter address
     const auto restore = [this](AcIndex aci, const WifiContainerQueueId& queueId) {
         GetMacQueueScheduler()->ResetQueueInfo(aci, queueId);
-        if (auto mpdu = GetTxopQueue(aci)->PeekByQueueId(queueId))
+        if (auto mpdu = GetTxopQueue(aci)->PeekByQueueId(queueId,
+                                                         nullptr,
+                                                         std::nullopt,
+                                                         WIFI_QUEUE_SCHED_ALL_REASONS_SET))
         {
             NS_LOG_DEBUG("Initializing info for queue " << queueId << " for " << aci);
             GetMacQueueScheduler()->GetLinkIds(aci, mpdu); // calls InitQueueInfo
@@ -2071,7 +2074,10 @@ WifiMac::RestoreQueuesAfterReassoc(Mac48Address remoteAddr)
                 {
                     mpdu->ResetInFlight(id);
                 }
-            } while ((mpdu = GetTxopQueue(aci)->PeekByQueueId(queueId, mpdu)));
+            } while ((mpdu = GetTxopQueue(aci)->PeekByQueueId(queueId,
+                                                              mpdu,
+                                                              std::nullopt,
+                                                              WIFI_QUEUE_SCHED_ALL_REASONS_SET)));
         }
     };
 

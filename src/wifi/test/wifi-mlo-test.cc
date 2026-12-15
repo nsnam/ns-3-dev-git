@@ -2154,7 +2154,12 @@ MultiLinkTxTest::CheckBlockAck(Ptr<const WifiPsdu> psdu,
             auto queue = m_sourceMac->GetTxopQueue(AC_BE);
             auto rcvMac = m_sourceMac == m_staMacs[0] ? StaticCast<WifiMac>(m_apMac)
                                                       : StaticCast<WifiMac>(m_staMacs[1]);
-            auto item = queue->PeekByTidAndAddress(0, rcvMac->GetAddress());
+            auto item = queue->PeekByTidAndAddress(0,
+                                                   rcvMac->GetAddress(),
+                                                   std::nullopt,
+                                                   nullptr,
+                                                   std::nullopt,
+                                                   WIFI_QUEUE_SCHED_ALL_REASONS_SET);
             std::size_t nQueuedPkt = 0;
             auto delay = WifiPhy::CalculateTxDuration(psdu,
                                                       txVector,
@@ -2207,7 +2212,12 @@ MultiLinkTxTest::CheckBlockAck(Ptr<const WifiPsdu> psdu,
                 });
 
                 nQueuedPkt++;
-                item = queue->PeekByTidAndAddress(0, rcvMac->GetAddress(), std::nullopt, item);
+                item = queue->PeekByTidAndAddress(0,
+                                                  rcvMac->GetAddress(),
+                                                  std::nullopt,
+                                                  item,
+                                                  std::nullopt,
+                                                  WIFI_QUEUE_SCHED_ALL_REASONS_SET);
             }
             // Each MPDU contains an A-MSDU consisting of two MSDUs
             NS_TEST_EXPECT_MSG_EQ(nQueuedPkt, m_nPackets / 2, "Unexpected number of queued MPDUs");
@@ -2690,7 +2700,12 @@ MultiLinkMuTxTest::CheckBlockAck(Ptr<const WifiPsdu> psdu,
             {
                 NS_ABORT_MSG("BlockAck frame not sent by a station in DL scenario");
             }
-            auto item = queue->PeekByTidAndAddress(0, rcvMac->GetAddress());
+            auto item = queue->PeekByTidAndAddress(0,
+                                                   rcvMac->GetAddress(),
+                                                   std::nullopt,
+                                                   nullptr,
+                                                   std::nullopt,
+                                                   WIFI_QUEUE_SCHED_ALL_REASONS_SET);
             std::size_t nQueuedPkt = 0;
             auto delay = WifiPhy::CalculateTxDuration(psdu,
                                                       txVector,
@@ -2743,7 +2758,12 @@ MultiLinkMuTxTest::CheckBlockAck(Ptr<const WifiPsdu> psdu,
                 });
 
                 nQueuedPkt++;
-                item = queue->PeekByTidAndAddress(0, rcvMac->GetAddress(), std::nullopt, item);
+                item = queue->PeekByTidAndAddress(0,
+                                                  rcvMac->GetAddress(),
+                                                  std::nullopt,
+                                                  item,
+                                                  std::nullopt,
+                                                  WIFI_QUEUE_SCHED_ALL_REASONS_SET);
             }
             // Each MPDU contains an A-MSDU consisting of two MSDUs
             NS_TEST_EXPECT_MSG_EQ(nQueuedPkt, m_nPackets / 2, "Unexpected number of queued MPDUs");
@@ -3171,7 +3191,8 @@ StartSeqNoUpdateAfterAddBaTimeoutTest::Transmit(Ptr<WifiMac> mac,
             Simulator::Schedule(addBaRespDuration + TimeStep(1), [=, this]() {
                 // After the AP MLD has received the ADDBA Response frame:
                 // - check that the AP has one queued QoS data frame that is in flight
-                auto mpdu = m_apMac->GetTxopQueue(AC_BE)->Peek();
+                auto mpdu = m_apMac->GetTxopQueue(AC_BE)->Peek(std::nullopt,
+                                                               WIFI_QUEUE_SCHED_ALL_REASONS_SET);
                 NS_TEST_ASSERT_MSG_NE(mpdu, nullptr, "Expected an MPDU in the AP MLD queue");
                 NS_TEST_EXPECT_MSG_EQ(mpdu->GetHeader().IsQosData(),
                                       true,
@@ -3564,7 +3585,10 @@ CtrlAndMgmtFramesWithTtlmTest::InsertEvents()
                                             Txop::CHECK_MEDIUM_BUSY);
                 // check that a BAR is queued in the AC BE queue
                 auto mpdu = acBe->GetWifiMacQueue()->PeekByQueueId(
-                    MakeWifiUnicastQueueId(WIFI_CTL_QUEUE, m_staMacs[0]->GetAddress()));
+                    MakeWifiUnicastQueueId(WIFI_CTL_QUEUE, m_staMacs[0]->GetAddress()),
+                    nullptr,
+                    std::nullopt,
+                    WIFI_QUEUE_SCHED_ALL_REASONS_SET);
                 NS_TEST_ASSERT_MSG_NE(mpdu, nullptr, "Expected a control frame in the AC BE queue");
                 NS_TEST_EXPECT_MSG_EQ(mpdu->GetHeader().IsBlockAckReq(),
                                       true,

@@ -1528,7 +1528,11 @@ WifiPowerSaveModeTest::SetEvents()
                 MakeWifiBroadcastQueueId(WIFI_QOSDATA_QUEUE,
                                          m_apMac->GetFrameExchangeManager(0)->GetAddress(),
                                          0);
-            auto mpdu = m_apMac->GetTxopQueue(AC_BE)->PeekByQueueId(queueId);
+            auto mpdu = m_apMac->GetTxopQueue(AC_BE)->PeekByQueueId(
+                queueId,
+                nullptr,
+                0,
+                MakeWifiQueueSchedulerLinkMask({WifiQueueBlockedReason::WAIT_UNTIL_DTIM}));
             NS_TEST_ASSERT_MSG_NE(mpdu, nullptr, "Broadcast data frame not found");
             m_apMac->GetTxopQueue(AC_BE)->Remove(mpdu);
 
@@ -2324,7 +2328,8 @@ WifiPowerSaveModeTest::SetEvents()
                 m_apMac->GetTxopQueue(AC_BE)->GetNPackets(),
                 1,
                 "Expected only one frame (BlockAckReq) to be queued at the AP MLD");
-            auto mpdu = m_apMac->GetTxopQueue(AC_BE)->Peek();
+            auto mpdu =
+                m_apMac->GetTxopQueue(AC_BE)->Peek(std::nullopt, WIFI_QUEUE_SCHED_ALL_REASONS_SET);
             NS_TEST_ASSERT_MSG_NE(mpdu, nullptr, "Expected a frame to be queued at the AP MLD");
             NS_TEST_EXPECT_MSG_EQ(std::string(mpdu->GetHeader().GetTypeString()),
                                   "CTL_BACKREQ",

@@ -146,7 +146,8 @@ MsduAggregator::GetNextAmsdu(Ptr<WifiMpdu> peekedItem,
     peekedItem = queue->PeekByTidAndAddress(tid,
                                             recipient,
                                             m_htFem->GetAddress(),
-                                            peekedItem->GetOriginal());
+                                            peekedItem->GetOriginal(),
+                                            m_linkId);
 
     // stop aggregation if we find an A-MSDU in the queue. This likely happens when an A-MSDU is
     // prepared but not transmitted due to RTS/CTS failure
@@ -160,7 +161,8 @@ MsduAggregator::GetNextAmsdu(Ptr<WifiMpdu> peekedItem,
                       "sequence numbers were not released correctly?");
         // find the next MPDU before dequeuing the current one
         auto msdu = peekedItem->GetOriginal();
-        peekedItem = queue->PeekByTidAndAddress(tid, recipient, m_htFem->GetAddress(), msdu);
+        peekedItem =
+            queue->PeekByTidAndAddress(tid, recipient, m_htFem->GetAddress(), msdu, m_linkId);
         queue->DequeueIfQueued({amsdu});
         // perform A-MSDU aggregation
         amsdu->Aggregate(msdu);
