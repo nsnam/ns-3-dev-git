@@ -54,6 +54,7 @@ but other contemporaneous versions may also work.
 - (wifi) Add a `BackoffMonitor` class to track changes in the backoff status of an Access Category over a link.
 - (wifi) Added the `KeepProtectedIfNotResponded` attribute to the `QosFrameExchangeManager` to configure whether a station is assumed to be still protected even if it did not reply to a frame requiring acknowledgment
 - (wifi) Wi-Fi PHYs, including EMLSR auxiliary PHYs, can decode supported header fields of PPDUs above their configured modulation limit, report `DETECTED_UNSUPPORTED_MODULATION`, and keep CCA busy through the end of the PPDU.
+- (spectrum, propagation) Added calibration tests of the 3GPP channel and propagation models of TR 38.901, TR 37.885 (V2V), and TR 38.811 and TR 38.821 (NTN) against 3GPP and Sionna results.
 
 ### Bugs fixed
 
