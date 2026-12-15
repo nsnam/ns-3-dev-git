@@ -104,18 +104,21 @@ class WifiMacQueueSchedulerImpl : public WifiMacQueueScheduler
     void SetWifiMac(Ptr<WifiMac> mac) override;
     /** @copydoc ns3::WifiMacQueueScheduler::SetWifiMacQueue */
     void SetWifiMacQueue(AcIndex ac, Ptr<WifiMacQueue> queue) override;
-    /** @copydoc ns3::WifiMacQueueScheduler::GetNext(AcIndex,std::optional<uint8_t>,bool) */
-    std::optional<WifiContainerQueueId> GetNext(AcIndex ac,
-                                                std::optional<uint8_t> linkId,
-                                                bool skipBlockedQueues = true) final;
+    /** @copydoc ns3::WifiMacQueueScheduler::GetNext(AcIndex,std::optional<linkId_t>,
+     *           const WifiQueueSchedulerLinkMask&) */
+    std::optional<WifiContainerQueueId> GetNext(
+        AcIndex ac,
+        std::optional<linkId_t> linkId,
+        const WifiQueueSchedulerLinkMask& ignoredReasons = {}) final;
     /**
-     *  @copydoc ns3::WifiMacQueueScheduler::GetNext(AcIndex,std::optional<uint8_t>,
-     *           const WifiContainerQueueId&,bool)
+     *  @copydoc ns3::WifiMacQueueScheduler::GetNext(AcIndex,std::optional<linkId_t>,
+     *           const WifiContainerQueueId&,const WifiQueueSchedulerLinkMask&)
      */
-    std::optional<WifiContainerQueueId> GetNext(AcIndex ac,
-                                                std::optional<uint8_t> linkId,
-                                                const WifiContainerQueueId& prevQueueId,
-                                                bool skipBlockedQueues = true) final;
+    std::optional<WifiContainerQueueId> GetNext(
+        AcIndex ac,
+        std::optional<linkId_t> linkId,
+        const WifiContainerQueueId& prevQueueId,
+        const WifiQueueSchedulerLinkMask& ignoredReasons = {}) final;
     /** @copydoc ns3::WifiMacQueueScheduler::GetLinkIds */
     std::list<linkId_t> GetLinkIds(AcIndex ac,
                                    Ptr<const WifiMpdu> mpdu,
@@ -264,21 +267,20 @@ class WifiMacQueueSchedulerImpl : public WifiMacQueueScheduler
     /**
      * Get the next queue to serve. The search starts from the given one. The returned queue is
      * guaranteed to contain at least an MPDU whose lifetime has not expired. Queues containing
-     * MPDUs that cannot be sent over the given link, if any, or on any link, otherwise, are ignored
-     * if and only if <i>skipBlockedQueues</i> is true.
+     * MPDUs that cannot be sent over the given link, if any, or on any link, otherwise, for a
+     * blocking reason (that has not to be ignored) are skipped.
      *
      * @param ac the Access Category that we want to serve
      * @param linkId the ID of the link on which MPDUs contained in the returned queue must be
      *               allowed to be sent
      * @param sortedQueuesIt iterator pointing to the queue we start the search from
-     * @param skipBlockedQueues whether queues containing MPDUs that cannot be sent over the given
-     *                          link, if any, or on any link, otherwise, must be ignored
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the ID of the selected container queue (if any)
      */
     std::optional<WifiContainerQueueId> DoGetNext(AcIndex ac,
-                                                  std::optional<uint8_t> linkId,
+                                                  std::optional<linkId_t> linkId,
                                                   typename SortedQueues::iterator sortedQueuesIt,
-                                                  bool skipBlockedQueues);
+                                                  const WifiQueueSchedulerLinkMask& ignoredReasons);
 
     /**
      * Notify the scheduler that the given MPDU has been enqueued by the given Access
@@ -899,22 +901,24 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::ChangeQueueIdAddress(
 
 template <class Priority, class Compare>
 std::optional<WifiContainerQueueId>
-WifiMacQueueSchedulerImpl<Priority, Compare>::GetNext(AcIndex ac,
-                                                      std::optional<uint8_t> linkId,
-                                                      bool skipBlockedQueues)
+WifiMacQueueSchedulerImpl<Priority, Compare>::GetNext(
+    AcIndex ac,
+    std::optional<linkId_t> linkId,
+    const WifiQueueSchedulerLinkMask& ignoredReasons)
 {
-    NS_LOG_FUNCTION(this << ac << linkId.has_value() << skipBlockedQueues);
-    return DoGetNext(ac, linkId, m_perAcInfo[ac].sortedQueues.begin(), skipBlockedQueues);
+    NS_LOG_FUNCTION(this << ac << linkId.has_value() << ignoredReasons);
+    return DoGetNext(ac, linkId, m_perAcInfo[ac].sortedQueues.begin(), ignoredReasons);
 }
 
 template <class Priority, class Compare>
 std::optional<WifiContainerQueueId>
-WifiMacQueueSchedulerImpl<Priority, Compare>::GetNext(AcIndex ac,
-                                                      std::optional<uint8_t> linkId,
-                                                      const WifiContainerQueueId& prevQueueId,
-                                                      bool skipBlockedQueues)
+WifiMacQueueSchedulerImpl<Priority, Compare>::GetNext(
+    AcIndex ac,
+    std::optional<linkId_t> linkId,
+    const WifiContainerQueueId& prevQueueId,
+    const WifiQueueSchedulerLinkMask& ignoredReasons)
 {
-    NS_LOG_FUNCTION(this << ac << linkId.has_value() << skipBlockedQueues);
+    NS_LOG_FUNCTION(this << ac << linkId.has_value() << ignoredReasons);
 
     auto queueInfoIt = m_perAcInfo[ac].queueInfoMap.find(prevQueueId);
     NS_ABORT_IF(queueInfoIt == m_perAcInfo[ac].queueInfoMap.end() ||
@@ -923,18 +927,18 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::GetNext(AcIndex ac,
     auto sortedQueuesIt = queueInfoIt->second.priorityIt.value();
     NS_ABORT_IF(sortedQueuesIt == m_perAcInfo[ac].sortedQueues.end());
 
-    return DoGetNext(ac, linkId, ++sortedQueuesIt, skipBlockedQueues);
+    return DoGetNext(ac, linkId, ++sortedQueuesIt, ignoredReasons);
 }
 
 template <class Priority, class Compare>
 std::optional<WifiContainerQueueId>
 WifiMacQueueSchedulerImpl<Priority, Compare>::DoGetNext(
     AcIndex ac,
-    std::optional<uint8_t> linkId,
+    std::optional<linkId_t> linkId,
     typename SortedQueues::iterator sortedQueuesIt,
-    bool skipBlockedQueues)
+    const WifiQueueSchedulerLinkMask& ignoredReasons)
 {
-    NS_LOG_FUNCTION(this << ac << linkId.has_value() << skipBlockedQueues);
+    NS_LOG_FUNCTION(this << ac << linkId.has_value() << ignoredReasons);
     NS_ASSERT(static_cast<uint8_t>(ac) < AC_UNDEF);
 
     while (sortedQueuesIt != m_perAcInfo[ac].sortedQueues.end())
@@ -943,11 +947,13 @@ WifiMacQueueSchedulerImpl<Priority, Compare>::DoGetNext(
         const auto& linkIds = queueInfoPair.second.linkIds;
         typename std::decay_t<decltype(linkIds)>::const_iterator linkIt;
 
-        if (!skipBlockedQueues ||
-            std::any_of(linkIds.cbegin(), linkIds.cend(), [&linkId](const auto& linkIdMask) {
-                return (!linkId.has_value() || linkId == linkIdMask.first) &&
-                       linkIdMask.second.none();
-            }))
+        if (ignoredReasons.all() ||
+            std::any_of(linkIds.cbegin(),
+                        linkIds.cend(),
+                        [&linkId, consideredReasons = ~ignoredReasons](const auto& linkIdMask) {
+                            return (!linkId.has_value() || linkId == linkIdMask.first) &&
+                                   (linkIdMask.second & consideredReasons).none();
+                        }))
         {
             // Remove packets with expired lifetime from this queue.
             // In case the queue becomes empty, the queue is removed from the sorted

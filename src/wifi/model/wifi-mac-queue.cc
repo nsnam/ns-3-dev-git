@@ -394,7 +394,7 @@ WifiMacQueue::PeekFirstAvailable(uint8_t linkId, Ptr<const WifiMpdu> item) const
 Ptr<WifiMpdu>
 WifiMacQueue::Remove()
 {
-    if (auto queueId = m_scheduler->GetNext(m_ac, std::nullopt, false))
+    if (auto queueId = m_scheduler->GetNext(m_ac, std::nullopt, WIFI_QUEUE_SCHED_ALL_REASONS_SET))
     {
         return Remove(GetContainer().GetQueue(queueId.value()).cbegin()->mpdu);
     }

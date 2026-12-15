@@ -74,6 +74,11 @@ constexpr auto WIFI_QUEUE_SCHED_TEMP_REASONS_SET =
                                     WifiQueueBlockedReason::WAITING_EMLSR_TRANSITION_DELAY});
 
 /**
+ * Mask with all queue blocking reasons set.
+ */
+constexpr auto WIFI_QUEUE_SCHED_ALL_REASONS_SET = WifiQueueSchedulerLinkMask{~0ULL};
+
+/**
  * @brief Stream insertion operator.
  *
  * @param os the stream
@@ -142,36 +147,36 @@ class WIFI_EXPORT WifiMacQueueScheduler : public Object
     /**
      * Get the next queue to serve, which is guaranteed to contain at least an MPDU whose lifetime
      * has not expired. Queues containing MPDUs that cannot be sent over the given link, if any, or
-     * on any link, otherwise, are ignored if and only if <i>skipBlockedQueues</i> is true.
+     * on any link, otherwise, for a blocking reason (that has not to be ignored) are skipped.
      *
      * @param ac the Access Category that we want to serve
      * @param linkId the ID of the link on which MPDUs contained in the returned queue must be
      *               allowed to be sent
-     * @param skipBlockedQueues whether queues containing MPDUs that cannot be sent over the given
-     *                          link, if any, or on any link, otherwise, must be ignored
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the ID of the selected container queue (if any)
      */
-    virtual std::optional<WifiContainerQueueId> GetNext(AcIndex ac,
-                                                        std::optional<uint8_t> linkId,
-                                                        bool skipBlockedQueues = true) = 0;
+    virtual std::optional<WifiContainerQueueId> GetNext(
+        AcIndex ac,
+        std::optional<linkId_t> linkId,
+        const WifiQueueSchedulerLinkMask& ignoredReasons = {}) = 0;
     /**
      * Get the next queue to serve after the given one. The returned queue is guaranteed to contain
      * at least an MPDU whose lifetime has not expired. Queues containing MPDUs that cannot be sent
-     * over the given link, if any, or on any link, otherwise, are ignored if and only if
-     * <i>skipBlockedQueues</i> is true.
+     * over the given link, if any, or on any link, otherwise, for a blocking reason (that has not
+     * to be ignored) are skipped.
      *
      * @param ac the Access Category that we want to serve
      * @param linkId the ID of the link on which MPDUs contained in the returned queue must be
      *               allowed to be sent
      * @param prevQueueId the ID of the container queue served previously
-     * @param skipBlockedQueues whether queues containing MPDUs that cannot be sent over the given
-     *                          link, if any, or on any link, otherwise, must be ignored
+     * @param ignoredReasons mask of the link blocking reasons to ignore
      * @return the ID of the selected container queue (if any)
      */
-    virtual std::optional<WifiContainerQueueId> GetNext(AcIndex ac,
-                                                        std::optional<uint8_t> linkId,
-                                                        const WifiContainerQueueId& prevQueueId,
-                                                        bool skipBlockedQueues = true) = 0;
+    virtual std::optional<WifiContainerQueueId> GetNext(
+        AcIndex ac,
+        std::optional<linkId_t> linkId,
+        const WifiContainerQueueId& prevQueueId,
+        const WifiQueueSchedulerLinkMask& ignoredReasons = {}) = 0;
 
     /**
      * Get the list of the IDs of the links the given MPDU (belonging to the given
