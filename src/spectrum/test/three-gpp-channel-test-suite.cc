@@ -3913,8 +3913,9 @@ class ThreeGppRmaZodOffsetTest : public TestCase
  * @ingroup spectrum-tests
  *
  * Test the mean ZSD of the UMi links of TR 38.901 Table 7.5-8, which depends on
- * the heights of both ends, with the UT below, at and above the height of the
- * BS, and with either end as the first one of the link.
+ * the heights of the BS and the UT, with the UT below, at and above the height of
+ * the BS, and with either end as the first one of the link. The BS is the end
+ * with a site net device, at any height.
  */
 class ThreeGppUmiZsdHeightTest : public TestCase
 {
@@ -3927,29 +3928,34 @@ class ThreeGppUmiZsdHeightTest : public TestCase
   private:
     void DoRun() override;
 
-    const double m_hBs{10};         ///< BS height in m
-    const double m_distance2d{100}; ///< 2D distance of the link in m
+    /**
+     * Check the mean ZSD of the links of a BS.
+     *
+     * @param hBs The BS height in m.
+     */
+    void CheckLinks(double hBs);
+
+    Ptr<ThreeGppChannelModel> m_channelModel; ///< the channel model
+    const double m_distance2d{100};           ///< 2D distance of the link in m
 };
 
 void
-ThreeGppUmiZsdHeightTest::DoRun()
+ThreeGppUmiZsdHeightTest::CheckLinks(double hBs)
 {
-    auto channelModel = CreateObject<ThreeGppChannelModel>();
-    channelModel->SetAttribute("Frequency", DoubleValue(3.5e9));
-    channelModel->SetAttribute("Scenario", StringValue("UMi-StreetCanyon"));
-    channelModel->SetAttribute("ChannelConditionModel",
-                               PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
-
+    NodeContainer nodes(2);
     auto siteMob = CreateObject<ConstantPositionMobilityModel>();
-    siteMob->SetPosition(Vector(0, 0, m_hBs));
+    siteMob->SetPosition(Vector(0, 0, hBs));
+    nodes.Get(0)->AggregateObject(siteMob);
+    nodes.Get(0)->AddDevice(CreateObject<SimpleNetDevice>());
     auto utMob = CreateObject<ConstantPositionMobilityModel>();
+    nodes.Get(1)->AggregateObject(utMob);
     for (const double hUt : {1.5, 7.5, 10.0, 13.5, 22.5})
     {
         utMob->SetPosition(Vector(m_distance2d, 0, hUt));
         const double expectedLos =
-            std::max(-0.21, -14.8 * m_distance2d / 1000 + 0.01 * std::abs(hUt - m_hBs) + 0.83);
+            std::max(-0.21, -14.8 * m_distance2d / 1000 + 0.01 * std::abs(hUt - hBs) + 0.83);
         const double expectedNlos =
-            std::max(-0.5, -3.1 * m_distance2d / 1000 + 0.01 * std::max(hUt - m_hBs, 0.0) + 0.2);
+            std::max(-0.5, -3.1 * m_distance2d / 1000 + 0.01 * std::max(hUt - hBs, 0.0) + 0.2);
         // Note 5: the O2I links use the parameters of their outdoor LOS state
         for (const auto o2i : {ChannelCondition::O2O, ChannelCondition::O2I})
         {
@@ -3958,18 +3964,38 @@ ThreeGppUmiZsdHeightTest::DoRun()
             {
                 auto cond = CreateObject<ChannelCondition>(los, o2i);
                 NS_TEST_EXPECT_MSG_EQ_TOL(
-                    channelModel->GetThreeGppTable(siteMob, utMob, cond)->m_uLgZSD,
+                    m_channelModel->GetThreeGppTable(siteMob, utMob, cond)->m_uLgZSD,
                     expected,
                     1e-9,
-                    "Mean lgZSD, BS first, " << los << ", UT at " << hUt << " m");
+                    "Mean lgZSD, BS first, " << los << ", BS at " << hBs << " m, UT at " << hUt
+                                             << " m");
                 NS_TEST_EXPECT_MSG_EQ_TOL(
-                    channelModel->GetThreeGppTable(utMob, siteMob, cond)->m_uLgZSD,
+                    m_channelModel->GetThreeGppTable(utMob, siteMob, cond)->m_uLgZSD,
                     expected,
                     1e-9,
-                    "Mean lgZSD, UT first, " << los << ", UT at " << hUt << " m");
+                    "Mean lgZSD, UT first, " << los << ", BS at " << hBs << " m, UT at " << hUt
+                                             << " m");
             }
         }
     }
+}
+
+void
+ThreeGppUmiZsdHeightTest::DoRun()
+{
+    auto conditionModel = CreateObject<AlwaysLosChannelConditionModel>();
+    conditionModel->SetAttribute("SiteNetDeviceTypes", StringValue("ns3::SimpleNetDevice"));
+    m_channelModel = CreateObject<ThreeGppChannelModel>();
+    m_channelModel->SetAttribute("Frequency", DoubleValue(3.5e9));
+    m_channelModel->SetAttribute("Scenario", StringValue("UMi-StreetCanyon"));
+    m_channelModel->SetAttribute("ChannelConditionModel", PointerValue(conditionModel));
+
+    for (const double hBs : {6.0, 9.9, 10.0, 12.0, 15.0})
+    {
+        CheckLinks(hBs);
+    }
+
+    m_channelModel = nullptr;
     Simulator::Destroy();
 }
 

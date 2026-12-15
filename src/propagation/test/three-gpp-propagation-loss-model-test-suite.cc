@@ -12,11 +12,15 @@
 #include "ns3/constant-position-mobility-model.h"
 #include "ns3/constant-velocity-mobility-model.h"
 #include "ns3/double.h"
+#include "ns3/error-model.h"
 #include "ns3/log.h"
 #include "ns3/mobility-helper.h"
 #include "ns3/node.h"
+#include "ns3/packet.h"
 #include "ns3/pointer.h"
+#include "ns3/queue.h"
 #include "ns3/rng-seed-manager.h"
+#include "ns3/simple-channel.h"
 #include "ns3/simple-net-device.h"
 #include "ns3/simulator.h"
 #include "ns3/string.h"
@@ -1902,6 +1906,154 @@ ThreeGppUmaEnvironmentHeightTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for the identification of the BS and the UT of UMi-Street Canyon
+ * links, whose UTs can be above the BS. A node with a net device of one of the
+ * SiteNetDeviceTypes of the channel condition model, or of a child type, is the BS
+ * whatever its height. The links between two nodes with such a device, or without
+ * it, take the higher end as the BS. The path loss must be the one of TR 38.901
+ * Table 7.4.1-1 for the heights of the BS and the UT, in both directions.
+ */
+class ThreeGppUmiBsIdentificationTestCase : public TestCase
+{
+  public:
+    ThreeGppUmiBsIdentificationTestCase()
+        : TestCase("Test the identification of the BS of UMi links")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /// Heights of a link
+    struct Link
+    {
+        double hBs;    ///< BS height in m
+        double hUt;    ///< UT height in m
+        bool bsDevice; ///< whether the BS has a site net device
+        bool utDevice; ///< whether the UT has a site net device
+    };
+
+    /// Net device of a type derived from the one of the sites
+    class ChildNetDevice : public SimpleNetDevice
+    {
+      public:
+        /**
+         * @brief Get the type ID.
+         * @return the object TypeId
+         */
+        static TypeId GetTypeId()
+        {
+            static TypeId tid = TypeId("ns3::ThreeGppUmiBsIdentificationTestCase::ChildNetDevice")
+                                    .SetParent<SimpleNetDevice>()
+                                    .SetGroupName("Propagation")
+                                    .HideFromDocumentation();
+            return tid;
+        }
+    };
+
+    /**
+     * Compute the UMi-Street Canyon path loss of TR 38.901 Table 7.4.1-1.
+     *
+     * @param link The heights of the link.
+     * @param los Whether the link is in LOS.
+     * @return The path loss in dB.
+     */
+    double GetPathLoss(const Link& link, bool los) const;
+
+    const double m_frequency{3.5e9}; ///< carrier frequency in Hz
+    const double m_distance2d{200};  ///< 2D distance of the links in m
+    const std::vector<Link> m_links{
+        {10, 1.5, true, false},
+        {10, 22.5, true, false},
+        {9.9, 22.5, true, false},
+        {12, 1.5, true, false},
+        {12, 22.5, true, false},
+        {15, 10, true, false},
+        {6, 10, true, false},
+        // not a link between a BS and a UT: the higher end is used as the BS
+        {10, 1.5, false, false},
+        {22.5, 10, false, false},
+        {12, 10, true, true},
+    }; ///< the links of the test
+};
+
+double
+ThreeGppUmiBsIdentificationTestCase::GetPathLoss(const Link& link, bool los) const
+{
+    const double speedOfLight = 299792458.0;
+    const double fcGhz = m_frequency / 1e9;
+    const double distance3d = std::hypot(m_distance2d, link.hBs - link.hUt);
+    const double breakpoint = 4 * (link.hBs - 1) * (link.hUt - 1) * m_frequency / speedOfLight;
+    const double lossLos =
+        m_distance2d <= breakpoint
+            ? 32.4 + 21 * std::log10(distance3d) + 20 * std::log10(fcGhz)
+            : 32.4 + 40 * std::log10(distance3d) + 20 * std::log10(fcGhz) -
+                  9.5 * std::log10(std::pow(breakpoint, 2) + std::pow(link.hBs - link.hUt, 2));
+    const double lossNlos =
+        35.3 * std::log10(distance3d) + 22.4 + 21.3 * std::log10(fcGhz) - 0.3 * (link.hUt - 1.5);
+    return los ? lossLos : std::max(lossLos, lossNlos);
+}
+
+void
+ThreeGppUmiBsIdentificationTestCase::DoRun()
+{
+    for (const bool los : {true, false})
+    {
+        auto condModel = CreateObject<FixedConditionModel>();
+        condModel->m_cond->SetLosCondition(los ? ChannelCondition::LOS : ChannelCondition::NLOS);
+        condModel->m_cond->SetO2iCondition(ChannelCondition::O2O);
+        condModel->SetAttribute("SiteNetDeviceTypes", StringValue("ns3::SimpleNetDevice"));
+        auto lossModel = CreateObject<ThreeGppUmiStreetCanyonPropagationLossModel>();
+        lossModel->SetAttribute("Frequency", DoubleValue(m_frequency));
+        lossModel->SetAttribute("ShadowingEnabled", BooleanValue(false));
+        lossModel->SetChannelConditionModel(condModel);
+
+        for (const auto& link : m_links)
+        {
+            for (const bool childDevice : {false, true})
+            {
+                auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+                bsMob->SetPosition(Vector(0, 0, link.hBs));
+                auto utMob = CreateObject<ConstantPositionMobilityModel>();
+                utMob->SetPosition(Vector(m_distance2d, 0, link.hUt));
+                NodeContainer nodes(2);
+                nodes.Get(0)->AggregateObject(bsMob);
+                nodes.Get(1)->AggregateObject(utMob);
+                for (const auto& [node, hasDevice] : {std::pair{nodes.Get(0), link.bsDevice},
+                                                      std::pair{nodes.Get(1), link.utDevice}})
+                {
+                    if (hasDevice)
+                    {
+                        node->AddDevice(childDevice
+                                            ? Ptr<NetDevice>(CreateObject<ChildNetDevice>())
+                                            : Ptr<NetDevice>(CreateObject<SimpleNetDevice>()));
+                    }
+                }
+
+                const auto [bs, ut] = condModel->GetBsAndUt(utMob, bsMob);
+                NS_TEST_EXPECT_MSG_EQ(bs, bsMob, "Wrong BS, at " << link.hBs << " m");
+                NS_TEST_EXPECT_MSG_EQ(ut, utMob, "Wrong UT, at " << link.hUt << " m");
+
+                const double expectedLoss = GetPathLoss(link, los);
+                NS_TEST_EXPECT_MSG_EQ_TOL(-lossModel->CalcRxPower(0, bsMob, utMob),
+                                          expectedLoss,
+                                          1e-6,
+                                          "Downlink, BS at " << link.hBs << " m, UT at " << link.hUt
+                                                             << " m");
+                NS_TEST_EXPECT_MSG_EQ_TOL(-lossModel->CalcRxPower(0, utMob, bsMob),
+                                          expectedLoss,
+                                          1e-6,
+                                          "Uplink, BS at " << link.hBs << " m, UT at " << link.hUt
+                                                           << " m");
+            }
+        }
+    }
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test case for the O2I vehicular penetration loss of TR 38.901 Sec. 7.4.3.2:
  * the loss drawn for a UT moving at vehicular speed must be kept after the UT
  * slows down below 30 km/h and speeds up again, instead of dropping to 0 dB.
@@ -2493,6 +2645,7 @@ ThreeGppPropagationLossModelsTestSuite::ThreeGppPropagationLossModelsTestSuite()
     AddTestCase(new ThreeGppO2iBuildingTypeChangeTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppRmaO2iSub6GhzTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUmaEnvironmentHeightTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppUmiBsIdentificationTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppO2iVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppV2vVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppV2vNlosvBlockageTestCase, TestCase::Duration::QUICK);

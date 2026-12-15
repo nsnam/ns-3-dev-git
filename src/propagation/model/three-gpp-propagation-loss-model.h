@@ -12,6 +12,7 @@
 #include "propagation-loss-model.h"
 
 #include <optional>
+#include <tuple>
 
 namespace ns3
 {
@@ -409,6 +410,16 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
      * @return the 2D distance between a and b
      */
     static double Calculate2dDistance(Vector a, Vector b);
+
+    /**
+     * @brief Get the distances between the BS and the UT of a link and their heights
+     * @param a tx mobility model
+     * @param b rx mobility model
+     * @return the tuple [2D distance, 3D distance, BS height, UT height] in meters
+     */
+    std::tuple<double, double, double, double> GetBsUtDistancesAndHeights(
+        Ptr<const MobilityModel> a,
+        Ptr<const MobilityModel> b) const;
 
     Ptr<ChannelConditionModel> m_channelConditionModel; //!< pointer to the channel condition model
     double m_frequency;                                 //!< operating frequency in Hz

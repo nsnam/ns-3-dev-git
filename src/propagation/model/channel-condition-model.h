@@ -320,6 +320,28 @@ class ChannelConditionModel : public Object
         Ptr<const MobilityModel> b) const;
 
     /**
+     * @brief Identify the BS and the UT of a link, for the models that depend on the
+     *        heights of both.
+     *
+     * The endpoint that is a site, i.e., a node with a net device of one of the types
+     * listed in the SiteNetDeviceTypes attribute (or of a child type), is the BS
+     * whatever its height, and the other endpoint is the UT.
+     *
+     * The links between two sites (backhaul) or between two other nodes (sidelink)
+     * have no BS and UT. 3GPP defines other channel models for them, which are not
+     * supported by the models of BS-UT links. These links, and the ones of nodes
+     * without net devices, take the higher endpoint as the BS, so that the result
+     * does not depend on the order of the endpoints.
+     *
+     * @param a mobility model of one endpoint
+     * @param b mobility model of the other endpoint
+     * @return The (BS, UT) pair of mobility models.
+     */
+    std::pair<Ptr<const MobilityModel>, Ptr<const MobilityModel>> GetBsAndUt(
+        Ptr<const MobilityModel> a,
+        Ptr<const MobilityModel> b) const;
+
+    /**
      * @brief Get the spatial region of the terminal of a link, i.e., its floor.
      *
      * TR 38.901 Step 4 of Sec. 7.5 and Table 7.6.3.4-2 require the parameters of

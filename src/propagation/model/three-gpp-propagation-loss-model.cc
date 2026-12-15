@@ -177,45 +177,6 @@ const std::map<int, float> troposphericScintillationLoss{
 };
 
 /**
- * @brief Get the base station and user terminal relative distances and heights
- *
- * @param a the mobility model of terminal a
- * @param b the mobility model of terminal b
- *
- * @return The tuple [dist2D, dist3D, hBs, hUt], where dist2D and dist3D
- * are the 2D and 3D distances between a and b, respectively, hBs is the bigger
- * height and hUt the smallest.
- */
-std::tuple<double, double, double, double>
-GetBsUtDistancesAndHeights(ns3::Ptr<const ns3::MobilityModel> a,
-                           ns3::Ptr<const ns3::MobilityModel> b)
-{
-    auto aPos = a->GetPosition();
-    auto bPos = b->GetPosition();
-    double distance2D = ns3::ThreeGppChannelConditionModel::Calculate2dDistance(aPos, bPos);
-    double distance3D = ns3::CalculateDistance(aPos, bPos);
-    double hBs = std::max(aPos.z, bPos.z);
-    double hUt = std::min(aPos.z, bPos.z);
-    return std::make_tuple(distance2D, distance3D, hBs, hUt);
-}
-
-/**
- * @brief Get the base station and user terminal heights for the UmiStreetCanyon scenario
- *
- * @param heightA the first height in meters
- * @param heightB the second height in meters
- *
- * @return The tuple [hBs, hUt], where hBs is assumed to be = 10 and hUt other height.
- */
-std::tuple<double, double>
-GetBsUtHeightsUmiStreetCanyon(double heightA, double heightB)
-{
-    double hBs = (heightA == 10) ? heightA : heightB;
-    double hUt = (heightA == 10) ? heightB : heightA;
-    return std::make_tuple(hBs, hUt);
-}
-
-/**
  * Finite, large loss returned for links outside the domain of the TR 38.811 model
  * (non-positive elevation angles), in dB.
  */
@@ -1010,6 +971,16 @@ ThreeGppPropagationLossModel::Calculate2dDistance(Vector a, Vector b)
     return distance2D;
 }
 
+std::tuple<double, double, double, double>
+ThreeGppPropagationLossModel::GetBsUtDistancesAndHeights(Ptr<const MobilityModel> a,
+                                                         Ptr<const MobilityModel> b) const
+{
+    const auto [bsMob, utMob] = m_channelConditionModel->GetBsAndUt(a, b);
+    const Vector bsPos = bsMob->GetPosition();
+    const Vector utPos = utMob->GetPosition();
+    return {Calculate2dDistance(bsPos, utPos), CalculateDistance(bsPos, utPos), bsPos.z, utPos.z};
+}
+
 uint32_t
 ThreeGppPropagationLossModel::GetKey(Ptr<MobilityModel> a, Ptr<MobilityModel> b)
 {
@@ -1760,9 +1731,7 @@ ThreeGppUmiStreetCanyonPropagationLossModel::GetLossLos(Ptr<MobilityModel> a,
 {
     NS_LOG_FUNCTION(this);
 
-    double distance2D = Calculate2dDistance(a->GetPosition(), b->GetPosition());
-    double distance3D = CalculateDistance(a->GetPosition(), b->GetPosition());
-    auto [hBs, hUt] = GetBsUtHeightsUmiStreetCanyon(a->GetPosition().z, b->GetPosition().z);
+    auto [distance2D, distance3D, hBs, hUt] = GetBsUtDistancesAndHeights(a, b);
 
     // check if hBS and hUT are within the validity range
     if (hUt < 1.5 || hUt >= 10.0)
@@ -1823,9 +1792,7 @@ ThreeGppUmiStreetCanyonPropagationLossModel::GetLossNlos(Ptr<MobilityModel> a,
 {
     NS_LOG_FUNCTION(this);
 
-    double distance2D = Calculate2dDistance(a->GetPosition(), b->GetPosition());
-    double distance3D = CalculateDistance(a->GetPosition(), b->GetPosition());
-    auto [hBs, hUt] = GetBsUtHeightsUmiStreetCanyon(a->GetPosition().z, b->GetPosition().z);
+    auto [distance2D, distance3D, hBs, hUt] = GetBsUtDistancesAndHeights(a, b);
 
     // check if hBS and hUT are within the validity range
     if (hUt < 1.5 || hUt >= 10.0)

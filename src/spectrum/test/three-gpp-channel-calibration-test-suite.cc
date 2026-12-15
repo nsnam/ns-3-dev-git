@@ -23,6 +23,7 @@
 #include "ns3/pointer.h"
 #include "ns3/random-variable-stream.h"
 #include "ns3/rng-seed-manager.h"
+#include "ns3/simple-net-device.h"
 #include "ns3/simulator.h"
 #include "ns3/string.h"
 #include "ns3/test.h"
@@ -622,6 +623,7 @@ ThreeGppLspDistributionTestCase::CheckState(const std::string& scenario,
 
     Ptr<ChannelConditionModel> condModel = CreateObject<AlwaysLosChannelConditionModel>();
     condModel->SetAttribute("InterUeSpatialConsistency", BooleanValue(spatialConsistency));
+    condModel->SetAttribute("SiteNetDeviceTypes", StringValue("ns3::SimpleNetDevice"));
     auto model = CreateObject<LspProbeChannelModel>();
     model->SetAttribute("Scenario", StringValue(scenario));
     model->SetAttribute("Frequency", DoubleValue(geometry.fcGHz * 1e9));
@@ -715,6 +717,8 @@ ThreeGppLspDistributionTestCase::DoRun()
     for (auto it = m_sites.Begin(); it != m_sites.End(); ++it)
     {
         (*it)->AggregateObject(CreateObject<ConstantPositionMobilityModel>());
+        // a BS net device, as the UMi terminals can be above the sites
+        (*it)->AddDevice(CreateObject<SimpleNetDevice>());
     }
     Ptr<Node> terminal = CreateObject<Node>();
     m_termMob = CreateObject<ConstantPositionMobilityModel>();
@@ -1287,6 +1291,8 @@ ThreeGppFullCalibrationTestCase::RunSetup(const FullCalibrationSetup& setup)
                 mob->SetPosition(indoorScenario ? sites[s]
                                                 : wrap->GetVirtualPosition(sites[s], uts[u].pos));
                 siteNodes.Get(u * sites.size() + s)->AggregateObject(mob);
+                // a BS net device, as the UMi terminals can be above the sites
+                siteNodes.Get(u * sites.size() + s)->AddDevice(CreateObject<SimpleNetDevice>());
                 siteMobs[u].emplace_back(mob);
             }
         }
@@ -1325,6 +1331,7 @@ ThreeGppFullCalibrationTestCase::RunSetup(const FullCalibrationSetup& setup)
             condModel = CreateObject<ThreeGppIndoorOpenOfficeChannelConditionModel>();
             lossModel = CreateObject<ThreeGppIndoorOfficePropagationLossModel>();
         }
+        condModel->SetAttribute("SiteNetDeviceTypes", StringValue("ns3::SimpleNetDevice"));
         // TR 38.901 Table 7.8-1: 50% low-loss and 50% high-loss buildings.
         condModel->SetAttribute("O2iLowLossThreshold", DoubleValue(0.5));
         // The building type and indoor distance are properties of the terminal

@@ -1476,17 +1476,10 @@ ThreeGppChannelModel::GetThreeGppTable(Ptr<const MobilityModel> aMob,
 {
     NS_LOG_FUNCTION(this);
 
-    // NOTE we assume hUT = min (height(a), height(b)) and
-    // hBS = max (height (a), height (b))
-    double hUT = std::min(aMob->GetPosition().z, bMob->GetPosition().z);
-    double hBS = std::max(aMob->GetPosition().z, bMob->GetPosition().z);
-    // UMi UTs can be above the BS, which is then the end at the BS height of
-    // the scenario, as in ThreeGppUmiStreetCanyonPropagationLossModel
-    const double umiBsHeight = 10.0;
-    if (m_scenario == "UMi-StreetCanyon" && hUT == umiBsHeight)
-    {
-        std::swap(hUT, hBS);
-    }
+    // the BS and the UT are identified as in ThreeGppPropagationLossModel
+    const auto [bsMob, utMob] = m_channelConditionModel->GetBsAndUt(aMob, bMob);
+    const double hUT = utMob->GetPosition().z;
+    const double hBS = bsMob->GetPosition().z;
 
     double distance2D = sqrt(pow(aMob->GetPosition().x - bMob->GetPosition().x, 2) +
                              pow(aMob->GetPosition().y - bMob->GetPosition().y, 2));

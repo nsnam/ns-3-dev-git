@@ -274,8 +274,10 @@ ChannelConditionModel::GetTypeId()
                 MakeBooleanChecker())
             .AddAttribute("SiteNetDeviceTypes",
                           "Comma-separated TypeId names of the net devices identifying the site "
-                          "(base station) endpoint of a link for the inter-UE spatial "
-                          "consistency. Types whose module is not loaded are ignored.",
+                          "(base station) endpoint of a link, for the inter-UE spatial "
+                          "consistency and for the models that depend on the BS and UT heights. "
+                          "Child types are included. Types whose module is not loaded are "
+                          "ignored.",
                           StringValue("ns3::LteEnbNetDevice,ns3::NrGnbNetDevice"),
                           MakeStringAccessor(&ChannelConditionModel::m_siteNetDeviceTypes),
                           MakeStringChecker());
@@ -345,6 +347,23 @@ ChannelConditionModel::GetSiteAndTerminal(Ptr<const MobilityModel> a,
         return {a, b};
     }
     return {b, a};
+}
+
+std::pair<Ptr<const MobilityModel>, Ptr<const MobilityModel>>
+ChannelConditionModel::GetBsAndUt(Ptr<const MobilityModel> a, Ptr<const MobilityModel> b) const
+{
+    Ptr<const Node> nodeA = a->GetObject<Node>();
+    Ptr<const Node> nodeB = b->GetObject<Node>();
+    const bool aIsSite = nodeA && IsSiteNode(nodeA);
+    const bool bIsSite = nodeB && IsSiteNode(nodeB);
+    if (aIsSite != bIsSite)
+    {
+        return aIsSite ? std::pair{a, b} : std::pair{b, a};
+    }
+    NS_LOG_WARN("The link is not between a BS and a UT: the 3GPP "
+                << (aIsSite ? "backhaul" : "sidelink")
+                << " channel model is not supported. Using the higher node as the BS.");
+    return a->GetPosition().z >= b->GetPosition().z ? std::pair{a, b} : std::pair{b, a};
 }
 
 uint32_t
@@ -987,8 +1006,10 @@ ThreeGppUmaChannelConditionModel::ComputePlosO2i(Ptr<const MobilityModel> a,
     double distance2D =
         std::max(Calculate2dDistance(a->GetPosition(), b->GetPosition()) - distance2dIn, 0.0);
 
+    const auto [bsMob, utMob] = GetBsAndUt(a, b);
+
     // retrieve h_UT, it should be smaller than 23 m
-    double h_UT = std::min(a->GetPosition().z, b->GetPosition().z);
+    double h_UT = utMob->GetPosition().z;
     if (h_UT > 23.0)
     {
         NS_LOG_WARN(
@@ -996,7 +1017,7 @@ ThreeGppUmaChannelConditionModel::ComputePlosO2i(Ptr<const MobilityModel> a,
     }
 
     // retrieve h_BS, it should be equal to 25 m
-    double h_BS = std::max(a->GetPosition().z, b->GetPosition().z);
+    double h_BS = bsMob->GetPosition().z;
     if (h_BS != 25.0)
     {
         NS_LOG_WARN("The LOS probability was derived assuming BS antenna heights of 25 m (see TR "

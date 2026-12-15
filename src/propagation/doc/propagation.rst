@@ -894,6 +894,14 @@ GetO2iShadowingStd), which below 6 GHz is also the value of Table 7.4.3-3.
 Subsequent shadowing components of each BS-UT link are
 correlated as described in 3GPP TR 38.901, Sec. 7.4.4 [9]_.
 
+The BS of a link, whose height is an input of the path loss, is the endpoint with
+a net device of one of the types of the "SiteNetDeviceTypes" attribute of the
+channel condition model (by default the LTE eNB and NR gNB devices, and their
+child types), and the other endpoint is the UT. The links between two BSs
+(backhaul) or two UTs (sidelink) require other 3GPP channel models, which are not
+supported: these links, and the ones of nodes without net devices, take the higher
+endpoint as the BS.
+
 When the attribute "InterUeSpatialConsistency" of the channel condition model
 is enabled (see :ref:`sec-inter-ue-spatial-consistency`), the shadow fading is
 instead a sample of a per-site ``SpatialGaussianField`` at the terminal

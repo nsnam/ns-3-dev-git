@@ -89,6 +89,7 @@ but other contemporaneous versions may also work.
 - (spectrum) `ThreeGppChannelModel` uses the C_phi of 1.211 of TR 38.901 Table 7.5-2 for links with 15 clusters.
 - (spectrum) `ThreeGppChannelModel::WrapAngles` keeps the azimuth of a ray whose zenith angle is reflected, as in TR 38.901 Sec. 7.5 Step 7.
 - (spectrum) The channel updates of `ThreeGppChannelModel` keep the shadowing of each cluster after the removal of weak clusters.
+- (propagation) `ThreeGppUmiStreetCanyonPropagationLossModel` identifies the BS of a link by its net device, so the path loss is the same in both directions.
 
 ## Release 3.49
 
