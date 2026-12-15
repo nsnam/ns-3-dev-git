@@ -48,6 +48,24 @@ enum O2iStateFieldKey : uint64_t
 /// Correlation distance of the building type (low/high loss), TR 38.901 Sec. 7.6.3.3.
 constexpr double kBuildingTypeCorrelationDistance = 50.0;
 
+/**
+ * Indoor-distance random fields, see SpatialGaussianField. The 2D-in distance is
+ * a property of the terminal location rather than of the link, so the fields are
+ * not keyed on the site. ThreeGppPropagationLossModel uses another key of the
+ * same salt.
+ */
+const ns3::SpatialGaussianField kO2iDistanceField{ns3::SpatialGaussianField::Salt::O2I_PENETRATION};
+
+/// Field keys of kO2iDistanceField.
+enum O2iDistanceFieldKey : uint64_t
+{
+    DISTANCE_2D_IN_1 = 0, ///< first uniform variable of the 2D-in distance
+    DISTANCE_2D_IN_2 = 1, ///< second uniform variable of the 2D-in distance
+};
+
+/// Correlation distance of the uniform variables of the 2D-in distance, TR 38.901 Sec. 7.6.3.3.
+constexpr double kDistance2dInCorrelationDistance = 25.0;
+
 /// NTN Dense Urban LOS probabilities from table 6.6.1-1 of 3GPP 38.811
 const std::map<int, double> DenseUrbanLOSProb{
     {10, {0.282}},
@@ -158,6 +176,18 @@ void
 ChannelCondition::SetO2iLowHighCondition(O2iLowHighConditionValue o2iLowHighCondition)
 {
     m_o2iLowHighCondition = o2iLowHighCondition;
+}
+
+std::optional<double>
+ChannelCondition::GetO2iDistance2dIn() const
+{
+    return m_o2iDistance2dIn;
+}
+
+void
+ChannelCondition::SetO2iDistance2dIn(double distance2dIn)
+{
+    m_o2iDistance2dIn = distance2dIn;
 }
 
 bool
@@ -544,7 +574,8 @@ ThreeGppChannelConditionModel::GetChannelCondition(Ptr<const MobilityModel> a,
     // generate a new channel condition
     if (notFound || update)
     {
-        cond = ComputeChannelCondition(a, b);
+        // the 2D-in distance of an O2I link is kept across the updates of its condition
+        cond = ComputeChannelCondition(a, b, update ? cond->GetO2iDistance2dIn() : std::nullopt);
         // store the channel condition in m_channelConditionMap, used as cache.
         // For this reason you see a const_cast.
         Item mapItem;
@@ -623,14 +654,54 @@ ThreeGppChannelConditionModel::ComputeO2i(Ptr<const MobilityModel> a,
 
 Ptr<ChannelCondition>
 ThreeGppChannelConditionModel::ComputeChannelCondition(Ptr<const MobilityModel> a,
-                                                       Ptr<const MobilityModel> b) const
+                                                       Ptr<const MobilityModel> b,
+                                                       std::optional<double> distance2dIn) const
 {
     NS_LOG_FUNCTION(this << a << b);
     Ptr<ChannelCondition> cond = CreateObject<ChannelCondition>();
 
-    // compute the LOS probability
-    double pLos = ComputePlos(a, b);
-    double pNlos = ComputePnlos(a, b);
+    cond->SetO2iCondition(ComputeO2i(a, b));
+
+    if (cond->GetO2iCondition() == ChannelCondition::O2iConditionValue::O2I)
+    {
+        // Since we have O2I penetration losses, we should choose based on the
+        // threshold if it will be low or high penetration losses
+        // (see TR38.901 Table 7.4.3)
+        // With spatial consistency the building type is drawn from a field
+        // sampled at the terminal position (TR 38.901 Sec. 7.6.3.3).
+        const double o2iLowHighLossProb =
+            IsInterUeSpatialConsistencyEnabled()
+                ? kO2iStateField.SampleUniform(BUILDING_TYPE,
+                                               GetSiteAndTerminal(a, b).second->GetPosition(),
+                                               kBuildingTypeCorrelationDistance)
+                : m_uniformO2iLowHighLossVar->GetValue(0, 1);
+        ChannelCondition::O2iLowHighConditionValue lowHighLossCondition;
+
+        if (o2iLowHighLossProb < m_o2iLowLossThreshold)
+        {
+            lowHighLossCondition = ChannelCondition::O2iLowHighConditionValue::LOW;
+        }
+        else
+        {
+            lowHighLossCondition = ChannelCondition::O2iLowHighConditionValue::HIGH;
+        }
+        cond->SetO2iLowHighCondition(lowHighLossCondition);
+
+        if (GetO2iDistance2dInMax() > 0)
+        {
+            // a spatially consistent distance follows the terminal position
+            if (!distance2dIn.has_value() || IsInterUeSpatialConsistencyEnabled())
+            {
+                distance2dIn = ComputeO2iDistance2dIn(a, b);
+            }
+            cond->SetO2iDistance2dIn(distance2dIn.value());
+        }
+    }
+
+    // compute the LOS probability, which depends on the outdoor part of the distance
+    const auto o2iDistance2dIn = cond->GetO2iDistance2dIn();
+    double pLos = o2iDistance2dIn ? ComputePlosO2i(a, b, *o2iDistance2dIn) : ComputePlos(a, b);
+    double pNlos = o2iDistance2dIn ? 1 - pLos : ComputePnlos(a, b);
 
     // draw a random value
     double pRef;
@@ -669,35 +740,63 @@ ThreeGppChannelConditionModel::ComputeChannelCondition(Ptr<const MobilityModel> 
         cond->SetLosCondition(ChannelCondition::LosConditionValue::NLOSv);
     }
 
-    cond->SetO2iCondition(ComputeO2i(a, b));
-
-    if (cond->GetO2iCondition() == ChannelCondition::O2iConditionValue::O2I)
-    {
-        // Since we have O2I penetration losses, we should choose based on the
-        // threshold if it will be low or high penetration losses
-        // (see TR38.901 Table 7.4.3)
-        // With spatial consistency the building type is drawn from a field
-        // sampled at the terminal position (TR 38.901 Sec. 7.6.3.3).
-        const double o2iLowHighLossProb =
-            IsInterUeSpatialConsistencyEnabled()
-                ? kO2iStateField.SampleUniform(BUILDING_TYPE,
-                                               GetSiteAndTerminal(a, b).second->GetPosition(),
-                                               kBuildingTypeCorrelationDistance)
-                : m_uniformO2iLowHighLossVar->GetValue(0, 1);
-        ChannelCondition::O2iLowHighConditionValue lowHighLossCondition;
-
-        if (o2iLowHighLossProb < m_o2iLowLossThreshold)
-        {
-            lowHighLossCondition = ChannelCondition::O2iLowHighConditionValue::LOW;
-        }
-        else
-        {
-            lowHighLossCondition = ChannelCondition::O2iLowHighConditionValue::HIGH;
-        }
-        cond->SetO2iLowHighCondition(lowHighLossCondition);
-    }
-
     return cond;
+}
+
+double
+ThreeGppChannelConditionModel::SampleO2iDistance2dIn(const Vector& position,
+                                                     double maxDistance,
+                                                     bool minOfTwo)
+{
+    double u = kO2iDistanceField.SampleUniform(DISTANCE_2D_IN_1,
+                                               position,
+                                               kDistance2dInCorrelationDistance);
+    if (minOfTwo)
+    {
+        u = std::min(u,
+                     kO2iDistanceField.SampleUniform(DISTANCE_2D_IN_2,
+                                                     position,
+                                                     kDistance2dInCorrelationDistance));
+    }
+    return u * maxDistance;
+}
+
+void
+ThreeGppChannelConditionModel::SetO2iSub6GhzDistance2dIn(bool sub6Ghz)
+{
+    NS_LOG_FUNCTION(this << sub6Ghz);
+    m_o2iSub6GhzDistance2dIn = sub6Ghz;
+}
+
+double
+ThreeGppChannelConditionModel::GetO2iDistance2dInMax() const
+{
+    return 0;
+}
+
+double
+ThreeGppChannelConditionModel::ComputeO2iDistance2dIn(Ptr<const MobilityModel> a,
+                                                      Ptr<const MobilityModel> b) const
+{
+    const double maxDistance = GetO2iDistance2dInMax();
+    if (IsInterUeSpatialConsistencyEnabled())
+    {
+        return SampleO2iDistance2dIn(GetSiteAndTerminal(a, b).second->GetPosition(),
+                                     maxDistance,
+                                     !m_o2iSub6GhzDistance2dIn);
+    }
+    const double distance = m_uniformO2iLowHighLossVar->GetValue(0, maxDistance);
+    return m_o2iSub6GhzDistance2dIn
+               ? distance
+               : std::min(distance, m_uniformO2iLowHighLossVar->GetValue(0, maxDistance));
+}
+
+double
+ThreeGppChannelConditionModel::ComputePlosO2i(Ptr<const MobilityModel> a,
+                                              Ptr<const MobilityModel> b,
+                                              double distance2dIn [[maybe_unused]]) const
+{
+    return ComputePlos(a, b);
 }
 
 double
@@ -803,11 +902,27 @@ ThreeGppRmaChannelConditionModel::GetLosNlosStateCorrelationDistance() const
 }
 
 double
+ThreeGppRmaChannelConditionModel::GetO2iDistance2dInMax() const
+{
+    return 10; // TR 38.901 Sec. 7.4.3.1
+}
+
+double
 ThreeGppRmaChannelConditionModel::ComputePlos(Ptr<const MobilityModel> a,
                                               Ptr<const MobilityModel> b) const
 {
-    // compute the 2D distance between a and b
-    double distance2D = Calculate2dDistance(a->GetPosition(), b->GetPosition());
+    NS_LOG_FUNCTION(this << a << b);
+    return ComputePlosO2i(a, b, 0);
+}
+
+double
+ThreeGppRmaChannelConditionModel::ComputePlosO2i(Ptr<const MobilityModel> a,
+                                                 Ptr<const MobilityModel> b,
+                                                 double distance2dIn) const
+{
+    // compute the 2D distance between a and b, without its indoor part
+    double distance2D =
+        std::max(Calculate2dDistance(a->GetPosition(), b->GetPosition()) - distance2dIn, 0.0);
 
     // NOTE: no indication is given about the heights of the BS and the UT used
     // to derive the LOS probability
@@ -850,11 +965,27 @@ ThreeGppUmaChannelConditionModel::~ThreeGppUmaChannelConditionModel()
 }
 
 double
+ThreeGppUmaChannelConditionModel::GetO2iDistance2dInMax() const
+{
+    return 25; // TR 38.901 Sec. 7.4.3.1
+}
+
+double
 ThreeGppUmaChannelConditionModel::ComputePlos(Ptr<const MobilityModel> a,
                                               Ptr<const MobilityModel> b) const
 {
-    // compute the 2D distance between a and b
-    double distance2D = Calculate2dDistance(a->GetPosition(), b->GetPosition());
+    NS_LOG_FUNCTION(this << a << b);
+    return ComputePlosO2i(a, b, 0);
+}
+
+double
+ThreeGppUmaChannelConditionModel::ComputePlosO2i(Ptr<const MobilityModel> a,
+                                                 Ptr<const MobilityModel> b,
+                                                 double distance2dIn) const
+{
+    // compute the 2D distance between a and b, without its indoor part
+    double distance2D =
+        std::max(Calculate2dDistance(a->GetPosition(), b->GetPosition()) - distance2dIn, 0.0);
 
     // retrieve h_UT, it should be smaller than 23 m
     double h_UT = std::min(a->GetPosition().z, b->GetPosition().z);
@@ -922,11 +1053,27 @@ ThreeGppUmiStreetCanyonChannelConditionModel::~ThreeGppUmiStreetCanyonChannelCon
 }
 
 double
+ThreeGppUmiStreetCanyonChannelConditionModel::GetO2iDistance2dInMax() const
+{
+    return 25; // TR 38.901 Sec. 7.4.3.1
+}
+
+double
 ThreeGppUmiStreetCanyonChannelConditionModel::ComputePlos(Ptr<const MobilityModel> a,
                                                           Ptr<const MobilityModel> b) const
 {
-    // compute the 2D distance between a and b
-    double distance2D = Calculate2dDistance(a->GetPosition(), b->GetPosition());
+    NS_LOG_FUNCTION(this << a << b);
+    return ComputePlosO2i(a, b, 0);
+}
+
+double
+ThreeGppUmiStreetCanyonChannelConditionModel::ComputePlosO2i(Ptr<const MobilityModel> a,
+                                                             Ptr<const MobilityModel> b,
+                                                             double distance2dIn) const
+{
+    // compute the 2D distance between a and b, without its indoor part
+    double distance2D =
+        std::max(Calculate2dDistance(a->GetPosition(), b->GetPosition()) - distance2dIn, 0.0);
 
     // NOTE: no indication is given about the UT height used to derive the
     // LOS probability

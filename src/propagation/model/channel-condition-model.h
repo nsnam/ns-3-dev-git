@@ -14,6 +14,7 @@
 #include "ns3/vector.h"
 
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -144,6 +145,23 @@ class ChannelCondition : public Object
     void SetO2iLowHighCondition(O2iLowHighConditionValue o2iLowHighCondition);
 
     /**
+     * Get the 2D-in distance of an O2I link, i.e., the indoor part of its 2D
+     * distance (TR 38.901 Figure 7.4.1-2).
+     *
+     * @return the 2D-in distance in meters, if the channel condition model has
+     *         determined it
+     */
+    std::optional<double> GetO2iDistance2dIn() const;
+
+    /**
+     * Set the 2D-in distance of an O2I link, so that the O2I building
+     * penetration loss uses the one that determined the LOS state.
+     *
+     * @param distance2dIn the 2D-in distance in meters
+     */
+    void SetO2iDistance2dIn(double distance2dIn);
+
+    /**
      * Return true if the channel condition is LOS
      *
      * @return true if the channel condition is LOS
@@ -206,6 +224,7 @@ class ChannelCondition : public Object
         m_o2iCondition; //!< contains the information about the O2I state of the channel
     O2iLowHighConditionValue m_o2iLowHighCondition; //!< contains the information about the O2I
                                                     //!< low-high building penetration losses
+    std::optional<double> m_o2iDistance2dIn;        //!< the 2D-in distance of an O2I link in meters
 
     /**
      * Prints a LosConditionValue to output
@@ -564,6 +583,31 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
      */
     static double Calculate2dDistance(const Vector& a, const Vector& b);
 
+    /**
+     * @brief Sample the spatially consistent 2D-in distance of an O2I link at a
+     *        terminal position (TR 38.901 Sec. 7.6.3.3).
+     *
+     * @param position Terminal position (only x and y are used).
+     * @param maxDistance Upper bound of the uniform variables in meters.
+     * @param minOfTwo True for the minimum of two uniform variables (TR 38.901
+     *        Table 7.4.3-2), false for a single one (Table 7.4.3-3).
+     * @return The 2D-in distance in meters.
+     */
+    static double SampleO2iDistance2dIn(const Vector& position, double maxDistance, bool minOfTwo);
+
+    /**
+     * @brief Set whether the 2D-in distance of the O2I links is the one of the
+     *        building penetration loss model for frequencies below 6 GHz, i.e., a
+     *        single uniform variable (TR 38.901 Table 7.4.3-3) instead of the
+     *        minimum of two (Table 7.4.3-2).
+     *
+     * It is set by the ThreeGppPropagationLossModel configured with this channel
+     * condition model, which holds the carrier frequency.
+     *
+     * @param sub6Ghz True for a single uniform variable.
+     */
+    void SetO2iSub6GhzDistance2dIn(bool sub6Ghz);
+
   protected:
     void DoDispose() override;
 
@@ -596,6 +640,15 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
      */
     virtual double GetIndoorStateCorrelationDistance() const;
 
+    /**
+     * @brief Upper bound of the uniform variables of the 2D-in distance of the
+     *        O2I links (TR 38.901 Sec. 7.4.3.1), e.g., 25 m for UMa and UMi-Street
+     *        Canyon and 10 m for RMa. The base implementation returns 0, i.e., the
+     *        LOS state of the O2I links does not depend on a 2D-in distance.
+     * @return The upper bound in meters.
+     */
+    virtual double GetO2iDistance2dInMax() const;
+
   private:
     /**
      * This method computes the channel condition based on a probabilistic model
@@ -603,10 +656,22 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
      *
      * @param a tx mobility model
      * @param b rx mobility model
+     * @param distance2dIn the 2D-in distance in meters drawn for a previous O2I
+     *        condition of the link, if any
      * @return the channel condition
      */
     Ptr<ChannelCondition> ComputeChannelCondition(Ptr<const MobilityModel> a,
-                                                  Ptr<const MobilityModel> b) const;
+                                                  Ptr<const MobilityModel> b,
+                                                  std::optional<double> distance2dIn) const;
+
+    /**
+     * Determine the 2D-in distance of an O2I link.
+     *
+     * @param a tx mobility model
+     * @param b rx mobility model
+     * @return the 2D-in distance in meters
+     */
+    double ComputeO2iDistance2dIn(Ptr<const MobilityModel> a, Ptr<const MobilityModel> b) const;
 
     /**
      * Compute the LOS probability.
@@ -616,6 +681,20 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
      * @return the LOS probability
      */
     virtual double ComputePlos(Ptr<const MobilityModel> a, Ptr<const MobilityModel> b) const = 0;
+
+    /**
+     * Compute the LOS probability of an O2I link, which depends on its 2D-out
+     * distance, i.e., on the outdoor part of its 2D distance (TR 38.901 Table
+     * 7.4.2-1). The base implementation ignores the 2D-in distance.
+     *
+     * @param a tx mobility model
+     * @param b rx mobility model
+     * @param distance2dIn the 2D-in distance in meters
+     * @return the LOS probability
+     */
+    virtual double ComputePlosO2i(Ptr<const MobilityModel> a,
+                                  Ptr<const MobilityModel> b,
+                                  double distance2dIn) const;
 
     /**
      * Determines whether the channel condition is O2I or O2O
@@ -668,7 +747,10 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
                                                 //!< generation of the O2i conditions
     Ptr<UniformRandomVariable>
         m_uniformO2iLowHighLossVar; //!< a uniform random variable for the calculation of the
-                                    //!< low/high losses, see TR38.901 Table 7.4.3-2
+                                    //!< low/high losses and of the 2D-in distance, see
+                                    //!< TR38.901 Table 7.4.3-2
+    bool m_o2iSub6GhzDistance2dIn{
+        false}; //!< whether the 2D-in distance is a single uniform variable
 };
 
 /**
@@ -711,6 +793,10 @@ class ThreeGppRmaChannelConditionModel : public ThreeGppChannelConditionModel
      * @return the LOS probability
      */
     double ComputePlos(Ptr<const MobilityModel> a, Ptr<const MobilityModel> b) const override;
+    double ComputePlosO2i(Ptr<const MobilityModel> a,
+                          Ptr<const MobilityModel> b,
+                          double distance2dIn) const override;
+    double GetO2iDistance2dInMax() const override;
 };
 
 /**
@@ -751,6 +837,10 @@ class ThreeGppUmaChannelConditionModel : public ThreeGppChannelConditionModel
      * @return the LOS probability
      */
     double ComputePlos(Ptr<const MobilityModel> a, Ptr<const MobilityModel> b) const override;
+    double ComputePlosO2i(Ptr<const MobilityModel> a,
+                          Ptr<const MobilityModel> b,
+                          double distance2dIn) const override;
+    double GetO2iDistance2dInMax() const override;
 };
 
 /**
@@ -791,6 +881,10 @@ class ThreeGppUmiStreetCanyonChannelConditionModel : public ThreeGppChannelCondi
      * @return the LOS probability
      */
     double ComputePlos(Ptr<const MobilityModel> a, Ptr<const MobilityModel> b) const override;
+    double ComputePlosO2i(Ptr<const MobilityModel> a,
+                          Ptr<const MobilityModel> b,
+                          double distance2dIn) const override;
+    double GetO2iDistance2dInMax() const override;
 };
 
 /**

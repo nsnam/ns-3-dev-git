@@ -1397,19 +1397,21 @@ ThreeGppShadowingStdTestCase::DoRun()
     Ptr<MobilityModel> termMob = CreateObject<ConstantPositionMobilityModel>();
     terminal->AggregateObject(termMob);
 
-    // The RMa distance is below the LOS breakpoint distance.
+    // The RMa distance is below the LOS breakpoint distance. The UMa and UMi
+    // distances are such that the O2I links, whose LOS probability depends on the
+    // outdoor part of the distance, are in both LOS states for any indoor distance.
     const std::vector<Scenario> scenarios{
         {"ns3::ThreeGppUmaPropagationLossModel",
          "ns3::ThreeGppUmaChannelConditionModel",
          25,
-         50,
+         80,
          4,
          6,
          7},
         {"ns3::ThreeGppUmiStreetCanyonPropagationLossModel",
          "ns3::ThreeGppUmiStreetCanyonChannelConditionModel",
          10,
-         30,
+         60,
          4,
          7.82,
          7},

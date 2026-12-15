@@ -1243,6 +1243,17 @@ after a given time period which can be configured through the attribute "UpdateP
 If "UpdatePeriod" is set to 0, the channel condition is never updated.
 It has five derived classes implementing the channel condition models described in 3GPP TR 38.901 [9]_ for different propagation scenarios.
 
+The LOS probability of an O2I link of the RMa, UMa and UMi-Street Canyon scenarios
+depends on the outdoor part of its 2D distance, :math:`d_{2D-out}` (3GPP TR
+38.901 [9]_, Table 7.4.2-1). The indoor part, :math:`d_{2D-in}`, is drawn with the
+O2I condition as specified in Sec. 7.4.3.1 and stored in the
+:cpp:class:`ChannelCondition`, so that :cpp:class:`ThreeGppPropagationLossModel`
+computes the building penetration loss with the same distance. Its distribution
+below 6 GHz (Table 7.4.3-3) is selected by the
+:cpp:class:`ThreeGppPropagationLossModel` configured with the channel condition
+model. If several of them share a channel condition model, the last one to be
+configured selects it.
+
 When the attribute "InterUeSpatialConsistency" is enabled (see
 :ref:`sec-inter-ue-spatial-consistency`), the uniform variate compared against
 the LOS probability is obtained from a per-site ``SpatialGaussianField``

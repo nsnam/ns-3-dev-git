@@ -29,9 +29,10 @@ namespace
 const ns3::SpatialGaussianField kShadowFadingField{ns3::SpatialGaussianField::Salt::SHADOW_FADING};
 
 /**
- * Indoor-distance and penetration-loss-deviation random fields, see
- * SpatialGaussianField. Both are properties of the terminal location rather
- * than of the link, so they are not keyed on the site.
+ * Penetration-loss-deviation random field, see SpatialGaussianField. It is a
+ * property of the terminal location rather than of the link, so it is not keyed
+ * on the site. ThreeGppChannelConditionModel uses the other keys of the same salt
+ * for the indoor distance.
  */
 const ns3::SpatialGaussianField kO2iPenetrationField{
     ns3::SpatialGaussianField::Salt::O2I_PENETRATION};
@@ -39,13 +40,8 @@ const ns3::SpatialGaussianField kO2iPenetrationField{
 /// Field keys of kO2iPenetrationField.
 enum O2iPenetrationFieldKey : uint64_t
 {
-    DISTANCE_2D_IN_1 = 0, ///< first uniform variable of the 2D-in distance
-    DISTANCE_2D_IN_2 = 1, ///< second uniform variable of the 2D-in distance
-    DEVIATION = 2,        ///< penetration loss deviation
+    DEVIATION = 2, ///< penetration loss deviation
 };
-
-/// Correlation distance of the uniform variables of the 2D-in distance, TR 38.901 Sec. 7.6.3.3.
-constexpr double kDistance2dInCorrelationDistance = 25.0;
 
 /// Correlation distance of the penetration loss deviation, TR 38.901 Sec. 7.6.3.3.
 constexpr double kPenetrationDeviationCorrelationDistance = 10.0;
@@ -55,32 +51,6 @@ constexpr double kO2iLowLossStd = 4.4;
 
 /// Standard deviation in dB of the high-loss penetration loss, TR 38.901 Table 7.4.3-2.
 constexpr double kO2iHighLossStd = 6.5;
-
-/**
- * @brief Sample the spatially consistent O2I 2D-in distance at a terminal
- *        position (TR 38.901 Sec. 7.6.3.3).
- *
- * @param position Terminal position (only x and y are used).
- * @param maxDistance Upper bound of the uniform variables in meters.
- * @param minOfTwo True for the minimum of two uniform variables (TR 38.901
- *        Table 7.4.3-2), false for a single one (Table 7.4.3-3).
- * @return The 2D-in distance in meters.
- */
-double
-SampleO2iDistance2dIn(const ns3::Vector& position, double maxDistance, bool minOfTwo)
-{
-    double u = kO2iPenetrationField.SampleUniform(DISTANCE_2D_IN_1,
-                                                  position,
-                                                  kDistance2dInCorrelationDistance);
-    if (minOfTwo)
-    {
-        u = std::min(u,
-                     kO2iPenetrationField.SampleUniform(DISTANCE_2D_IN_2,
-                                                        position,
-                                                        kDistance2dInCorrelationDistance));
-    }
-    return u * maxDistance;
-}
 
 /**
  * @brief Low-loss O2I penetration loss through the external wall, TR 38.901 Table 7.4.3-2.
@@ -465,6 +435,30 @@ ThreeGppPropagationLossModel::SetChannelConditionModel(Ptr<ChannelConditionModel
 {
     NS_LOG_FUNCTION(this);
     m_channelConditionModel = model;
+    ConfigureO2iDistance2dIn();
+}
+
+void
+ThreeGppPropagationLossModel::ConfigureO2iDistance2dIn()
+{
+    NS_LOG_FUNCTION(this);
+    if (auto model = DynamicCast<ThreeGppChannelConditionModel>(m_channelConditionModel))
+    {
+        model->SetO2iSub6GhzDistance2dIn(UseO2iSub6GhzPenetrationLoss());
+    }
+}
+
+bool
+ThreeGppPropagationLossModel::UseO2iSub6GhzPenetrationLoss() const
+{
+    return m_frequency < 6e9 && HasO2iSub6GhzPenetrationLoss();
+}
+
+std::optional<double>
+ThreeGppPropagationLossModel::GetConditionO2iDistance2dIn(Ptr<MobilityModel> a,
+                                                          Ptr<MobilityModel> b) const
+{
+    return m_channelConditionModel->GetChannelCondition(a, b)->GetO2iDistance2dIn();
 }
 
 Ptr<ChannelConditionModel>
@@ -481,6 +475,7 @@ ThreeGppPropagationLossModel::SetFrequency(double f)
     NS_ASSERT_MSG(f >= 500.0e6 && f <= 100.0e9,
                   "Frequency should be between 0.5 and 100 GHz but is " << f);
     m_frequency = f;
+    ConfigureO2iDistance2dIn();
 }
 
 double
@@ -524,7 +519,7 @@ ThreeGppPropagationLossModel::DoCalcRxPower(double txPowerDbm,
          (cond->GetO2iCondition() == ChannelCondition::O2iConditionValue::I2I &&
           cond->GetLosCondition() == ChannelCondition::LosConditionValue::NLOS)))
     {
-        if (m_frequency < 6e9 && HasO2iSub6GhzPenetrationLoss())
+        if (UseO2iSub6GhzPenetrationLoss())
         {
             // TR 38.901 has a backward compatibility O2I penetration loss for sub 6GHz channels
             rxPow -= GetO2iSub6GhzPenetrationLoss(a, b, cond->GetLosCondition());
@@ -588,7 +583,10 @@ ThreeGppPropagationLossModel::GetO2iSub6GhzPenetrationLoss(
         // cached per link.
         const Vector termPos =
             m_channelConditionModel->GetSiteAndTerminal(a, b).second->GetPosition();
-        return 20 + 0.5 * SampleO2iDistance2dIn(termPos, GetO2iDistance2dInSub6GhzMax(), false);
+        return 20 + 0.5 * ThreeGppChannelConditionModel::SampleO2iDistance2dIn(
+                              termPos,
+                              GetO2iDistance2dInSub6GhzMax(),
+                              false);
     }
 
     double o2iLossValue = 0;
@@ -621,7 +619,8 @@ ThreeGppPropagationLossModel::GetO2iSub6GhzPenetrationLoss(
     {
         // distance2dIn is a single, link-specific, uniformly distributed variable
         // between 0 and 25 m for UMa and UMi-Street Canyon.
-        double distance2dIn = GetO2iDistance2dInSub6Ghz();
+        double distance2dIn =
+            GetConditionO2iDistance2dIn(a, b).value_or(GetO2iDistance2dInSub6Ghz());
 
         // calculate penetration losses, see TR 38.901 Table 7.4.3-3
         lossTw = 20;
@@ -661,7 +660,9 @@ ThreeGppPropagationLossModel::GetO2iLowPenetrationLoss(
         const Vector termPos =
             m_channelConditionModel->GetSiteAndTerminal(a, b).second->GetPosition();
         return O2iLowLossTw(m_frequency) +
-               0.5 * SampleO2iDistance2dIn(termPos, GetO2iDistance2dInMax(), true) +
+               0.5 * ThreeGppChannelConditionModel::SampleO2iDistance2dIn(termPos,
+                                                                          GetO2iDistance2dInMax(),
+                                                                          true) +
                kO2iLowLossStd *
                    kO2iPenetrationField.Sample(DEVIATION,
                                                termPos,
@@ -700,7 +701,7 @@ ThreeGppPropagationLossModel::GetO2iLowPenetrationLoss(
         // distance2dIn is minimum of two independently generated uniformly distributed
         // variables between 0 and 25 m for UMa and UMi-Street Canyon, and between 0 and
         // 10 m for RMa. 2D−in d shall be UT-specifically generated.
-        double distance2dIn = GetO2iDistance2dIn();
+        double distance2dIn = GetConditionO2iDistance2dIn(a, b).value_or(GetO2iDistance2dIn());
 
         // calculate material penetration losses, see TR 38.901 Table 7.4.3-1
         lowLossTw = O2iLowLossTw(m_frequency);
@@ -741,7 +742,9 @@ ThreeGppPropagationLossModel::GetO2iHighPenetrationLoss(
         const Vector termPos =
             m_channelConditionModel->GetSiteAndTerminal(a, b).second->GetPosition();
         return O2iHighLossTw(m_frequency) +
-               0.5 * SampleO2iDistance2dIn(termPos, GetO2iDistance2dInMax(), true) +
+               0.5 * ThreeGppChannelConditionModel::SampleO2iDistance2dIn(termPos,
+                                                                          GetO2iDistance2dInMax(),
+                                                                          true) +
                kO2iHighLossStd *
                    kO2iPenetrationField.Sample(DEVIATION,
                                                termPos,
@@ -782,7 +785,7 @@ ThreeGppPropagationLossModel::GetO2iHighPenetrationLoss(
         // distance2dIn is minimum of two independently generated uniformly distributed
         // variables between 0 and 25 m for UMa and UMi-Street Canyon, and between 0 and
         // 10 m for RMa. 2D−in d shall be UT-specifically generated.
-        double distance2dIn = GetO2iDistance2dIn();
+        double distance2dIn = GetConditionO2iDistance2dIn(a, b).value_or(GetO2iDistance2dIn());
 
         // calculate material penetration losses, see TR 38.901 Table 7.4.3-1
         highLossTw = O2iHighLossTw(m_frequency);

@@ -31,6 +31,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (wifi) Added `WIFI_STANDARD_80211bn` and initial UHR classes (`UhrPhy`, `UhrPpdu`, `UhrFrameExchangeManager`, `UhrConfiguration`, `UhrCapabilities`, `UhrOperation`).
 * (wifi) Added a new `ScanningChannels` attribute to `WifiAssocManager` to select the PHY(s) to use for the next channel scanning and the scope of the scanning, i.e., which channel(s) to scan in which band(s).
 * (propagation) `ThreeGppPropagationLossModel` gained the `GetO2iShadowingStd()` virtual method returning the shadow fading standard deviation of O2I links.
+* (propagation) Added `ChannelCondition::GetO2iDistance2dIn()` and `ChannelCondition::SetO2iDistance2dIn()`, the indoor part of the 2D distance of an O2I link, and `ThreeGppChannelConditionModel::SetO2iSub6GhzDistance2dIn()`, which selects its distribution below 6 GHz.
 
 ### Changes to existing API
 
@@ -87,6 +88,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 * (propagation) `ThreeGppUmaPropagationLossModel` draws the effective environment height of the breakpoint distance (TR 38.901 Table 7.4.1-1, note 1) once per link, instead of at every evaluation, and uniformly over 12, 15, ..., hUT - 1.5 m; the highest values were selected less often. The path loss of UMa links with a UT at 13 m or higher changes, and no longer varies between the evaluations of a static link.
 * (propagation) `ThreeGppV2vUrbanPropagationLossModel` and `ThreeGppV2vHighwayPropagationLossModel` no longer add the O2I car penetration loss of TR 38.901 to the vehicles moving between 30 and 120 km/h, as the antennas are mounted on the vehicles and TR 37.885 does not define this loss for V2V links. The path loss of a link between two such vehicles decreases by 18 dB on average.
 * (spectrum) `ThreeGppChannelModel` adds the UT height term of TR 38.901 Table 7.5-8 to the mean ZSD of the UMi NLOS links, and of the O2I links whose outdoor part is NLOS, when the UT is above the 10 m BS; the higher end of the link was always taken as the BS, so the term was zero. The median ZSD increases by up to 33% for a UT at 22.5 m.
+* (propagation) The RMa, UMa and UMi-Street Canyon channel condition models compute the LOS probability of an O2I link with the outdoor part of its 2D distance, as in TR 38.901 Table 7.4.2-1, instead of its whole 2D distance, so more O2I links are in LOS. The indoor part is drawn with the condition of the link and is also the one of its building penetration loss.
 * (spectrum) The channel updates of `ThreeGppChannelModel` (TR 38.901 Sec. 7.6.3.2, Procedure A, with `UpdatePeriod` set) recompute the power of each cluster with its own shadowing after the removal of weak clusters, so the updated channel realizations change.
 
 ## Changes from ns-3.48 to ns-3.49

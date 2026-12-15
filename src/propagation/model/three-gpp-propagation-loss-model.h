@@ -11,6 +11,8 @@
 #include "channel-condition-model.h"
 #include "propagation-loss-model.h"
 
+#include <optional>
+
 namespace ns3
 {
 
@@ -130,6 +132,29 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
      * @return pathloss value in dB
      */
     double GetLoss(Ptr<ChannelCondition> cond, Ptr<MobilityModel> a, Ptr<MobilityModel> b) const;
+
+    /**
+     * @brief Let the 3GPP channel condition model know which distribution of the
+     *        O2I 2D-in distance applies to the carrier frequency, as the 2D-in
+     *        distance sets both the LOS probability and the penetration loss.
+     */
+    void ConfigureO2iDistance2dIn();
+
+    /**
+     * @brief Whether the O2I links use the building penetration loss of TR 38.901
+     *        Table 7.4.3-3 at the carrier frequency.
+     * @return True for Table 7.4.3-3, false for Table 7.4.3-2.
+     */
+    bool UseO2iSub6GhzPenetrationLoss() const;
+
+    /**
+     * @brief Get the 2D-in distance that determined the LOS state of an O2I link.
+     * @param a tx mobility model
+     * @param b rx mobility model
+     * @return the 2D-in distance in meters, if the channel condition has one
+     */
+    std::optional<double> GetConditionO2iDistance2dIn(Ptr<MobilityModel> a,
+                                                      Ptr<MobilityModel> b) const;
 
     /**
      * @brief Computes the pathloss between a and b considering that the line of

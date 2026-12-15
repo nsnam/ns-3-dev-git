@@ -6,14 +6,25 @@
  */
 
 #include "ns3/abort.h"
+#include "ns3/boolean.h"
 #include "ns3/channel-condition-model.h"
 #include "ns3/config.h"
 #include "ns3/constant-position-mobility-model.h"
 #include "ns3/double.h"
 #include "ns3/log.h"
 #include "ns3/node-container.h"
+#include "ns3/object-factory.h"
+#include "ns3/pointer.h"
+#include "ns3/rng-seed-manager.h"
 #include "ns3/simulator.h"
+#include "ns3/string.h"
 #include "ns3/test.h"
+#include "ns3/three-gpp-propagation-loss-model.h"
+
+#include <cmath>
+#include <functional>
+#include <string>
+#include <vector>
 
 using namespace ns3;
 
@@ -269,6 +280,125 @@ ThreeGppChannelConditionModelTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for the 2D-in distance of the O2I links of the 3GPP scenarios. The
+ * LOS probability of TR 38.901 Table 7.4.2-1 depends on the 2D-out distance, the
+ * 2D distance without its 2D-in part, and the building penetration loss on the
+ * same 2D-in distance, which is the minimum of two uniform variables, or a
+ * single one for UMa and UMi below 6 GHz (Tables 7.4.3-2 and 7.4.3-3). The test
+ * checks the mean of the 2D-in distance, the share of LOS links, and the
+ * penetration loss, which is deterministic for a given distance below 6 GHz.
+ */
+class ThreeGppO2iDistanceTestCase : public TestCase
+{
+  public:
+    /// A scenario and the O2I parameters of its links
+    struct Scenario
+    {
+        std::string name;                             ///< scenario in the type names
+        double frequency;                             ///< carrier frequency in Hz
+        double hBs;                                   ///< BS height in m
+        double distance2d;                            ///< 2D distance of the links in m
+        double maxDistance2dIn;                       ///< maximum 2D-in distance in m
+        bool sub6Ghz;                                 ///< whether Table 7.4.3-3 applies
+        std::function<double(double)> losProbability; ///< LOS probability of a 2D-out distance
+    };
+
+    /**
+     * Constructor.
+     * @param scenario The scenario.
+     * @param spatialConsistency Whether the inter-UE spatial consistency is enabled.
+     */
+    ThreeGppO2iDistanceTestCase(const Scenario& scenario, bool spatialConsistency);
+
+  private:
+    void DoRun() override;
+
+    const uint32_t m_numLinks{10000}; ///< number of links
+    Scenario m_scenario;              ///< the scenario
+    bool m_spatialConsistency;        ///< whether the inter-UE spatial consistency is enabled
+};
+
+ThreeGppO2iDistanceTestCase::ThreeGppO2iDistanceTestCase(const Scenario& scenario,
+                                                         bool spatialConsistency)
+    : TestCase("Test the 2D-in distance of the " + scenario.name + " O2I links at " +
+               std::to_string(scenario.frequency / 1e9) + " GHz" +
+               (spatialConsistency ? " with the inter-UE spatial consistency" : "")),
+      m_scenario(scenario),
+      m_spatialConsistency(spatialConsistency)
+{
+}
+
+void
+ThreeGppO2iDistanceTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    ObjectFactory condFactory("ns3::ThreeGpp" + m_scenario.name + "ChannelConditionModel");
+    condFactory.Set("O2iThreshold", DoubleValue(1));
+    condFactory.Set("InterUeSpatialConsistency", BooleanValue(m_spatialConsistency));
+    auto condModel = condFactory.Create<ChannelConditionModel>();
+    ObjectFactory lossFactory("ns3::ThreeGpp" + m_scenario.name + "PropagationLossModel");
+    lossFactory.Set("Frequency", DoubleValue(m_scenario.frequency));
+    lossFactory.Set("ShadowingEnabled", BooleanValue(false));
+    lossFactory.Set("ChannelConditionModel", PointerValue(condModel));
+    auto lossOn = lossFactory.Create<ThreeGppPropagationLossModel>();
+    lossFactory.Set("BuildingPenetrationLossesEnabled", BooleanValue(false));
+    auto lossOff = lossFactory.Create<ThreeGppPropagationLossModel>();
+
+    double meanDistance = 0;
+    double meanProbability = 0;
+    double losShare = 0;
+    // far apart, so that the spatially consistent variables of the links are
+    // independent
+    const double spacing = 10000;
+    NodeContainer sites(m_numLinks);
+    NodeContainer terminals(m_numLinks);
+    for (uint32_t i = 0; i < m_numLinks; i++)
+    {
+        auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+        siteMob->SetPosition(Vector(i * spacing, 0, m_scenario.hBs));
+        sites.Get(i)->AggregateObject(siteMob);
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(i * spacing + m_scenario.distance2d, 0, 1.5));
+        terminals.Get(i)->AggregateObject(utMob);
+
+        const auto cond = condModel->GetChannelCondition(siteMob, utMob);
+        NS_TEST_ASSERT_MSG_EQ(cond->GetO2iDistance2dIn().has_value(), true, "No 2D-in distance");
+        const double distance2dIn = cond->GetO2iDistance2dIn().value();
+        meanDistance += distance2dIn / m_numLinks;
+        meanProbability +=
+            m_scenario.losProbability(m_scenario.distance2d - distance2dIn) / m_numLinks;
+        losShare += static_cast<double>(cond->IsLos()) / m_numLinks;
+
+        const double penetrationLoss =
+            lossOff->CalcRxPower(0, siteMob, utMob) - lossOn->CalcRxPower(0, siteMob, utMob);
+        if (m_scenario.sub6Ghz)
+        {
+            NS_TEST_EXPECT_MSG_EQ_TOL(penetrationLoss,
+                                      20 + 0.5 * distance2dIn,
+                                      1e-9,
+                                      "The penetration loss uses another 2D-in distance");
+        }
+    }
+
+    // mean and variance of a uniform variable over [0, 1], or of the minimum of two
+    const double mean = m_scenario.sub6Ghz ? 1.0 / 2 : 1.0 / 3;
+    const double variance = m_scenario.sub6Ghz ? 1.0 / 12 : 1.0 / 18;
+    NS_TEST_EXPECT_MSG_EQ_TOL(meanDistance,
+                              mean * m_scenario.maxDistance2dIn,
+                              4 * m_scenario.maxDistance2dIn * std::sqrt(variance / m_numLinks),
+                              "Mean 2D-in distance");
+    NS_TEST_EXPECT_MSG_EQ_TOL(losShare,
+                              meanProbability,
+                              4 * std::sqrt(meanProbability * (1 - meanProbability) / m_numLinks),
+                              "Share of LOS links");
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test suite for the channel condition models
  */
 class ChannelConditionModelsTestSuite : public TestSuite
@@ -281,6 +411,34 @@ ChannelConditionModelsTestSuite::ChannelConditionModelsTestSuite()
     : TestSuite("propagation-channel-condition-model", Type::UNIT)
 {
     AddTestCase(new ThreeGppChannelConditionModelTestCase, TestCase::Duration::QUICK);
+
+    // LOS probabilities of TR 38.901 Table 7.4.2-1, for a UT height up to 13 m
+    const auto rmaProbability = [](double distance) {
+        return distance <= 10 ? 1.0 : std::exp(-(distance - 10) / 1000);
+    };
+    const auto umaProbability = [](double distance) {
+        return distance <= 18 ? 1.0
+                              : 18 / distance + std::exp(-distance / 63) * (1 - 18 / distance);
+    };
+    const auto umiProbability = [](double distance) {
+        return distance <= 18 ? 1.0
+                              : 18 / distance + std::exp(-distance / 36) * (1 - 18 / distance);
+    };
+    const std::vector<ThreeGppO2iDistanceTestCase::Scenario> scenarios{
+        {"Rma", 3.5e9, 35, 700, 10, false, rmaProbability},
+        {"Uma", 3.5e9, 25, 60, 25, true, umaProbability},
+        {"Uma", 28e9, 25, 60, 25, false, umaProbability},
+        {"UmiStreetCanyon", 3.5e9, 10, 50, 25, true, umiProbability},
+        {"UmiStreetCanyon", 28e9, 10, 50, 25, false, umiProbability},
+    };
+    for (const auto& scenario : scenarios)
+    {
+        for (const bool spatialConsistency : {false, true})
+        {
+            AddTestCase(new ThreeGppO2iDistanceTestCase(scenario, spatialConsistency),
+                        TestCase::Duration::QUICK);
+        }
+    }
 }
 
 /// Static variable for test initialization
