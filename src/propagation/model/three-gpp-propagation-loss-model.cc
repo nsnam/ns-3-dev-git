@@ -1396,9 +1396,11 @@ ThreeGppUmaPropagationLossModel::~ThreeGppUmaPropagationLossModel()
 }
 
 double
-ThreeGppUmaPropagationLossModel::GetBpDistance(double hUt, double hBs, double distance2D) const
+ThreeGppUmaPropagationLossModel::GetBpDistance(Ptr<MobilityModel> a, Ptr<MobilityModel> b) const
 {
     NS_LOG_FUNCTION(this);
+
+    auto [distance2D, distance3D, hBs, hUt] = GetBsUtDistancesAndHeights(a, b);
 
     // compute g (d2D) (see 3GPP TR 38.901, Table 7.4.1-1, Note 1)
     double g = 0.0;
@@ -1414,17 +1416,25 @@ ThreeGppUmaPropagationLossModel::GetBpDistance(double hUt, double hBs, double di
         c = pow((hUt - 13.0) / 10.0, 1.5) * g;
     }
 
+    // hE is determined independently for every link, so its random draws are kept,
+    // while its distribution follows the current distance and UT height
+    auto [it, inserted] = m_environmentHeightMap.try_emplace(GetKey(a, b));
+    if (inserted)
+    {
+        it->second.m_groundDraw = m_uniformVar->GetValue();
+        it->second.m_heightDraw = m_uniformVar->GetValue();
+    }
+
     // compute hE (see 3GPP TR 38.901, Table 7.4.1-1, Note 1)
     double prob = 1.0 / (1.0 + c);
-    double hE = 0.0;
-    if (m_uniformVar->GetValue() < prob)
+    double hE = 1.0;
+    if (it->second.m_groundDraw >= prob)
     {
-        hE = 1.0;
-    }
-    else
-    {
-        int random = m_uniformVar->GetInteger(12, std::max(12, (int)(hUt - 1.5)));
-        hE = (double)floor(random / 3.0) * 3.0;
+        // discrete uniform variable over 12, 15, ..., hUt - 1.5
+        const double minHeight = 12.0;
+        const double step = 3.0;
+        const double numHeights = std::max(std::floor((hUt - 1.5 - minHeight) / step) + 1.0, 1.0);
+        hE = minHeight + step * std::floor(it->second.m_heightDraw * numHeights);
     }
 
     // compute dBP' (see 3GPP TR 38.901, Table 7.4.1-1, Note 1)
@@ -1462,7 +1472,7 @@ ThreeGppUmaPropagationLossModel::GetLossLos(Ptr<MobilityModel> a, Ptr<MobilityMo
     // for the BS-BS case).
 
     // compute the breakpoint distance (see 3GPP TR 38.901, Table 7.4.1-1, note 1)
-    double distanceBp = GetBpDistance(hUt, hBs, distance2D);
+    double distanceBp = GetBpDistance(a, b);
     NS_LOG_DEBUG("breakpoint distance " << distanceBp);
 
     // check if the distance is outside the validity range

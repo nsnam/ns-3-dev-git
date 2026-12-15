@@ -24,7 +24,10 @@
 #include "ns3/three-gpp-propagation-loss-model.h"
 #include "ns3/three-gpp-v2v-propagation-loss-model.h"
 
+#include <algorithm>
+#include <cmath>
 #include <functional>
+#include <map>
 #include <numeric>
 #include <set>
 
@@ -1781,6 +1784,122 @@ ThreeGppRmaO2iSub6GhzTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for the effective environment height hE of the UMa breakpoint
+ * distance of TR 38.901 Table 7.4.1-1, note 1: hE is 1 m with a probability that
+ * depends on the link geometry, and otherwise uniform over 12, 15, ..., hUT - 1.5
+ * m. It is determined for every link, so the path loss of a static link must not
+ * change between evaluations, while the share of links with each hE must follow
+ * its probability. At the distance and frequency of the test, the link is beyond
+ * the breakpoint distance for every hE but 1 m, so each hE has its own path loss.
+ */
+class ThreeGppUmaEnvironmentHeightTestCase : public TestCase
+{
+  public:
+    ThreeGppUmaEnvironmentHeightTestCase()
+        : TestCase("Test the effective environment height of the UMa links")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Compute the LOS path loss of the links of the test.
+     *
+     * @param hE The effective environment height in m.
+     * @return The path loss in dB.
+     */
+    double GetPathLoss(double hE) const;
+
+    const uint32_t m_numLinks{10000}; ///< number of links
+    const double m_frequency{0.7e9};  ///< carrier frequency in Hz
+    const double m_distance2d{1400};  ///< 2D distance of the links in m
+    const double m_hBs{25};           ///< BS height in m
+    const double m_hUt{22.5};         ///< UT height in m
+};
+
+double
+ThreeGppUmaEnvironmentHeightTestCase::GetPathLoss(double hE) const
+{
+    const double speedOfLight = 299792458.0;
+    const double breakpoint = 4 * (m_hBs - hE) * (m_hUt - hE) * m_frequency / speedOfLight;
+    const double distance3d = std::hypot(m_distance2d, m_hBs - m_hUt);
+    const double fcGhz = m_frequency / 1e9;
+    if (m_distance2d <= breakpoint)
+    {
+        return 28.0 + 22 * std::log10(distance3d) + 20 * std::log10(fcGhz);
+    }
+    return 28.0 + 40 * std::log10(distance3d) + 20 * std::log10(fcGhz) -
+           9 * std::log10(std::pow(breakpoint, 2) + std::pow(m_hBs - m_hUt, 2));
+}
+
+void
+ThreeGppUmaEnvironmentHeightTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    // TR 38.901 Table 7.4.1-1, note 1, for hUT >= 13 m and d2D > 18 m
+    const double g = 5.0 / 4 * std::pow(m_distance2d / 100, 3) * std::exp(-m_distance2d / 150);
+    const double c = std::pow((m_hUt - 13) / 10, 1.5) * g;
+    const double groundProb = 1 / (1 + c);
+    const std::vector<double> otherHeights{12, 15, 18, 21};
+    std::map<double, double> expectedProb{{1.0, groundProb}};
+    for (const double height : otherHeights)
+    {
+        expectedProb[height] = (1 - groundProb) / otherHeights.size();
+    }
+
+    auto condModel = CreateObject<FixedConditionModel>();
+    condModel->m_cond->SetLosCondition(ChannelCondition::LOS);
+    condModel->m_cond->SetO2iCondition(ChannelCondition::O2O);
+    auto lossModel = CreateObject<ThreeGppUmaPropagationLossModel>();
+    lossModel->SetAttribute("Frequency", DoubleValue(m_frequency));
+    lossModel->SetAttribute("ShadowingEnabled", BooleanValue(false));
+    lossModel->SetChannelConditionModel(condModel);
+
+    std::vector<double> losses;
+    auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+    bsMob->SetPosition(Vector(0, 0, m_hBs));
+    CreateObject<Node>()->AggregateObject(bsMob);
+    while (losses.size() < m_numLinks)
+    {
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(m_distance2d, 0, m_hUt));
+        CreateObject<Node>()->AggregateObject(utMob);
+        const double loss = -lossModel->CalcRxPower(0, bsMob, utMob);
+        NS_TEST_EXPECT_MSG_EQ_TOL(-lossModel->CalcRxPower(0, bsMob, utMob),
+                                  loss,
+                                  1e-9,
+                                  "Path loss of a static link changed");
+        NS_TEST_EXPECT_MSG_EQ_TOL(-lossModel->CalcRxPower(0, utMob, bsMob),
+                                  loss,
+                                  1e-9,
+                                  "Path loss not reciprocal");
+        losses.push_back(loss);
+    }
+
+    std::sort(losses.begin(), losses.end());
+    for (const auto& [height, prob] : expectedProb)
+    {
+        const double loss = GetPathLoss(height);
+        const double tolerance = 1e-6;
+        const auto first = std::lower_bound(losses.begin(), losses.end(), loss - tolerance);
+        const auto last = std::upper_bound(losses.begin(), losses.end(), loss + tolerance);
+        // 4 standard deviations of the share of links
+        NS_TEST_EXPECT_MSG_EQ_TOL(static_cast<double>(std::distance(first, last)) / m_numLinks,
+                                  prob,
+                                  4 * std::sqrt(prob * (1 - prob) / m_numLinks),
+                                  "Share of links with an environment height of " << height
+                                                                                  << " m");
+    }
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test case for the O2I vehicular penetration loss of TR 38.901 Sec. 7.4.3.2:
  * the loss drawn for a UT moving at vehicular speed must be kept after the UT
  * slows down below 30 km/h and speeds up again, instead of dropping to 0 dB.
@@ -2371,6 +2490,7 @@ ThreeGppPropagationLossModelsTestSuite::ThreeGppPropagationLossModelsTestSuite()
     AddTestCase(new ThreeGppO2iShadowingMapTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppO2iBuildingTypeChangeTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppRmaO2iSub6GhzTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppUmaEnvironmentHeightTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppO2iVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppV2vVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppV2vNlosvBlockageTestCase, TestCase::Duration::QUICK);

@@ -657,15 +657,23 @@ class ThreeGppUmaPropagationLossModel : public ThreeGppPropagationLossModel
 
     /**
      * @brief Computes the breakpoint distance
-     * @param hUt height of the UT in meters
-     * @param hBs height of the BS in meters
-     * @param distance2D distance between the two nodes in meters
+     * @param a tx mobility model
+     * @param b rx mobility model
      * @return the breakpoint distance in meters
      */
-    double GetBpDistance(double hUt, double hBs, double distance2D) const;
+    double GetBpDistance(Ptr<MobilityModel> a, Ptr<MobilityModel> b) const;
+
+    /** The random draws of the effective environment height of a link */
+    struct EnvironmentHeightItem
+    {
+        double m_groundDraw; //!< uniform draw in [0, 1) selecting a height of 1 m
+        double m_heightDraw; //!< uniform draw in [0, 1) selecting one of the other heights
+    };
 
     Ptr<UniformRandomVariable> m_uniformVar; //!< a uniform random variable used for the computation
                                              //!< of the breakpoint distance
+    mutable std::unordered_map<uint32_t, EnvironmentHeightItem>
+        m_environmentHeightMap; //!< the draws of each link, kept across evaluations
 };
 
 /**
