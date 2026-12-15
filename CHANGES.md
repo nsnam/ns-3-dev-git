@@ -16,6 +16,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 
 ### New API
 
+* (network) Added `Ipv4Address::IsDocumentation()` to recognize the three IPv4 documentation prefixes reserved by RFC 5737.
 * (internet) Added `Ipv4AddressHelper::AddAllocated()` and `Ipv6AddressHelper::AddAllocated()`, which register a single address as allocated, replacing `Ipv[4,6]AddressGenerator::AddAllocated()`.
 * (internet) Added `Ipv4AddressHelper::IsAddressAllocated()` and `Ipv6AddressHelper::IsAddressAllocated()`, which tell whether an address has been allocated by an address helper of the simulation, replacing `Ipv[4,6]AddressGenerator::IsAddressAllocated()`.
 * (mesh) Added the `PreqReceived`, `PrepReceived` and `PerrReceived` trace sources to `dot11s::HwmpProtocol`, fired when a PREQ, PREP or PERR element is received from a neighbor, and `flame::FlameProtocol::GetRoutingTable()`.
@@ -51,6 +52,7 @@ This file is a best-effort approach to solving this issue; we will do our best b
 
 * (traffic-control) `TrafficControlHelper::SetRootQueueDisc()` no longer aborts when a root queue disc has already been set. It discards the previously configured queue disc tree, so that a helper can be reconfigured and reused. Devices on which the helper was already installed are not affected.
 * (traffic-control) The flow queues of `FqCoDelQueueDisc` are no longer limited to its `MaxSize`. When a single flow exceeds the overall limit, `FqCoDelQueueDisc` now drops packets from the head of that flow, recorded as `FqCoDelQueueDisc::OVERLIMIT_DROP` drops after dequeue, instead of the flow queue dropping the arriving packet. Trace sinks connected to the flow queues no longer see these drops, and see the dropped packets as dequeued instead.
+* (internet) IPv4 packets with a documentation source or destination address are dropped on reception before local delivery or forwarding, with `DROP_ROUTE_ERROR`. Local output is allowed and logs a warning, including output from raw sockets with an IPv4 header.
 * (wifi) Monitor sniffer events for a transmitted frame (`MonitorSniffer` and the deprecated `MonitorSnifferTx`) are raised when the PPDU transmission completes. The PCAP record time and the radiotap TSFT of a transmitted frame are therefore the end of the PPDU.
 * (visualizer) `visualizer.start()`, and `Simulator::Run()` under `VisualSimulatorImpl`, return when **Exit** is clicked on the page, after running the rest of the simulation without the visualizer, so the scenario's code after them runs; previously they only returned when the process was interrupted. The page is only reachable with the token in the URL that the visualizer prints and opens.
 * (aodv) On nodes with more than one AODV interface, the per-interface sends, their jitter draws and the default source address of `LoopbackRoute()` now follow NetDevice index order instead of socket heap address, so results no longer depend on heap layout.

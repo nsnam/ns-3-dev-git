@@ -146,6 +146,13 @@ class Ipv4Address
      */
     bool IsLinkLocal() const;
     /**
+     * @brief Check whether this address is reserved for documentation by @RFC{5737}.
+     *
+     * @return true if the address belongs to 192.0.2.0/24, 198.51.100.0/24,
+     * or 203.0.113.0/24, false otherwise
+     */
+    bool IsDocumentation() const;
+    /**
      * @brief Combine this address with a network mask
      *
      * This method returns an IPv4 address that is this address combined

@@ -603,6 +603,14 @@ Ipv4L3Protocol::Receive(Ptr<NetDevice> device,
         return;
     }
 
+    if (ipHeader.GetSource().IsDocumentation() || ipHeader.GetDestination().IsDocumentation())
+    {
+        NS_LOG_WARN("Received a packet with a documentation address ("
+                    << ipHeader.GetSource() << " -> " << ipHeader.GetDestination() << "). Drop.");
+        m_dropTrace(ipHeader, packet, DROP_ROUTE_ERROR, this, interface);
+        return;
+    }
+
     // the packet is valid, we update the ARP cache entry (if present)
     Ptr<ArpCache> arpCache = ipv4Interface->GetArpCache();
     if (arpCache)
@@ -721,6 +729,12 @@ void
 Ipv4L3Protocol::SendWithHeader(Ptr<Packet> packet, Ipv4Header ipHeader, Ptr<Ipv4Route> route)
 {
     NS_LOG_FUNCTION(this << packet << ipHeader << route);
+    if (ipHeader.GetSource().IsDocumentation() || ipHeader.GetDestination().IsDocumentation())
+    {
+        NS_LOG_WARN("Sending a packet with a documentation address ("
+                    << ipHeader.GetSource() << " -> " << ipHeader.GetDestination()
+                    << "). This packet will not reach its destination.");
+    }
     if (Node::ChecksumEnabled())
     {
         ipHeader.EnableChecksum();
@@ -750,6 +764,13 @@ Ipv4L3Protocol::Send(Ptr<Packet> packet,
                      Ptr<Ipv4Route> route)
 {
     NS_LOG_FUNCTION(this << packet << source << destination << uint32_t(protocol) << route);
+
+    if (source.IsDocumentation() || destination.IsDocumentation())
+    {
+        NS_LOG_WARN("Sending a packet with a documentation address ("
+                    << source << " -> " << destination
+                    << "). This packet will not reach its destination.");
+    }
 
     bool mayFragment = true;
 

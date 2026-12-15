@@ -57,6 +57,7 @@ but other contemporaneous versions may also work.
 
 ### Bugs fixed
 
+- (internet) #1421 Added IPv4 documentation address recognition and reception filtering for both source and destination addresses, with warnings on local output.
 - (mesh) #682 Mesh regression tests no longer compare against reference PCAP files; they now check HWMP, peer management and FLAME behavior through trace sources.
 - (visualizer) PyViz no longer aborts when trace sources of modules that are not built (such as LTE) are missing.
 - (visualizer) PyViz simulations no longer slow down over time: stepping now goes through `Simulator::Run()`, which stops `Time` from tracking every `Time` object.

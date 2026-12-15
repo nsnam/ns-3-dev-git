@@ -287,6 +287,18 @@ Ipv4Address::IsLinkLocal() const
     return (m_address & 0xffff0000) == 0xa9fe0000;
 }
 
+bool
+Ipv4Address::IsDocumentation() const
+{
+    NS_LOG_FUNCTION(this);
+    static const Ipv4Mask mask("/24");
+    static const Ipv4Address testNet1("192.0.2.0");
+    static const Ipv4Address testNet2("198.51.100.0");
+    static const Ipv4Address testNet3("203.0.113.0");
+    const auto network = CombineMask(mask);
+    return network == testNet1 || network == testNet2 || network == testNet3;
+}
+
 void
 Ipv4Address::Serialize(uint8_t buf[ADDRESS_LENGTH]) const
 {

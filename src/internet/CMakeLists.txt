@@ -311,6 +311,7 @@ set(test_sources
     test/internet-stack-helper-test-suite.cc
     test/ipv4-address-helper-test-suite.cc
     test/ipv4-deduplication-test.cc
+    test/ipv4-documentation-test-suite.cc
     test/ipv4-forwarding-test.cc
     test/ipv4-fragmentation-test.cc
     test/global-routing-test-suite.cc

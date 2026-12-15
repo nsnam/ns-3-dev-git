@@ -93,6 +93,26 @@ All the DHCP setup is performed though the :cpp:class:`DhcpHelper`  class. A com
 
 Further info about the DHCP functionalities can be found in the ``internet-apps`` model documentation.
 
+Documentation addresses
+=======================
+
+:cpp:func:`ns3::Ipv4Address::IsDocumentation` recognizes the three documentation
+prefixes reserved by :rfc:`5737`: ``192.0.2.0/24`` (TEST-NET-1),
+``198.51.100.0/24`` (TEST-NET-2), and ``203.0.113.0/24`` (TEST-NET-3).
+
+These addresses can be assigned to interfaces. Locally generated packets with a
+documentation source or destination address produce a warning in the
+``Ipv4L3Protocol`` log component and follow the normal transmission path. This
+also applies to raw sockets that supply their own IPv4 header.
+
+On reception, :cpp:class:`ns3::Ipv4L3Protocol` drops packets if either the source
+or destination is a documentation address, before consulting the routing
+protocol. This prevents local delivery (including raw sockets), unicast
+forwarding, and multicast forwarding. Loopback reception follows the same rule.
+Each rejected packet or fragment fires the IPv4 ``Drop`` trace once with reason
+``DROP_ROUTE_ERROR`` and the incoming interface index. No ICMP error is generated
+for this rejection.
+
 
 Tracing in the IPv4 Stack
 *************************
