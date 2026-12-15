@@ -90,6 +90,7 @@ but other contemporaneous versions may also work.
 - (spectrum) `ThreeGppChannelModel::WrapAngles` keeps the azimuth of a ray whose zenith angle is reflected, as in TR 38.901 Sec. 7.5 Step 7.
 - (spectrum) The channel updates of `ThreeGppChannelModel` keep the shadowing of each cluster after the removal of weak clusters.
 - (propagation) `ThreeGppUmiStreetCanyonPropagationLossModel` identifies the BS of a link by its net device, so the path loss is the same in both directions.
+- (propagation, spectrum) The 3GPP channel condition, propagation loss and channel models clear their per-node and per-link values on `Simulator::Destroy()`.
 
 ## Release 3.49
 

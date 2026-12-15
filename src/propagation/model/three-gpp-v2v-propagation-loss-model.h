@@ -122,6 +122,7 @@ class ThreeGppV2vUrbanPropagationLossModel : public ThreeGppPropagationLossModel
     double GetShadowingCorrelationDistance(ChannelCondition::LosConditionValue cond) const override;
 
     int64_t DoAssignStreams(int64_t stream) override;
+    void ClearCaches() const override;
 
     /** The random draws of the vehicle blockage of a NLOSv link */
     struct NlosvBlockageItem

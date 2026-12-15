@@ -3596,6 +3596,89 @@ ThreeGppClusterShadowingUpdateTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * Test a channel model used in two simulations. The channel of a link is kept
+ * during a simulation, but the node ids are reused after Simulator::Destroy(), so
+ * the second simulation must generate new ones.
+ */
+class ThreeGppChannelModelReuseTest : public TestCase
+{
+  public:
+    ThreeGppChannelModelReuseTest()
+        : TestCase("Check that the channels are generated again after Simulator::Destroy")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Generate the channels of a new simulation, and destroy it.
+     *
+     * @param channelModel The channel model.
+     * @return The delay spread of each link.
+     */
+    std::vector<double> RunSimulation(Ptr<ThreeGppChannelModel> channelModel);
+
+    const uint32_t m_numLinks{20}; ///< number of links
+};
+
+std::vector<double>
+ThreeGppChannelModelReuseTest::RunSimulation(Ptr<ThreeGppChannelModel> channelModel)
+{
+    ObjectFactory antennaFactory("ns3::UniformPlanarArray");
+    antennaFactory.Set("NumColumns", UintegerValue(1));
+    antennaFactory.Set("NumRows", UintegerValue(1));
+    auto siteAntenna = antennaFactory.Create<PhasedArrayModel>();
+    auto utAntenna = antennaFactory.Create<PhasedArrayModel>();
+    NodeContainer site(1);
+    auto siteMob = CreateObject<ConstantPositionMobilityModel>();
+    siteMob->SetPosition(Vector(0, 0, 25));
+    site.Get(0)->AggregateObject(siteMob);
+    NodeContainer uts(m_numLinks);
+    std::vector<double> delaySpreads;
+    for (auto it = uts.Begin(); it != uts.End(); ++it)
+    {
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(200, 0, 1.5));
+        (*it)->AggregateObject(utMob);
+        channelModel->GetChannel(siteMob, utMob, siteAntenna, utAntenna);
+        const auto params = channelModel->GetParams(siteMob, utMob);
+        delaySpreads.push_back(
+            DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(params)->m_DS);
+        channelModel->GetChannel(siteMob, utMob, siteAntenna, utAntenna);
+        NS_TEST_EXPECT_MSG_EQ(channelModel->GetParams(siteMob, utMob),
+                              params,
+                              "The channel is not kept");
+    }
+    Simulator::Destroy();
+    return delaySpreads;
+}
+
+void
+ThreeGppChannelModelReuseTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    auto channelModel = CreateObject<ThreeGppChannelModel>();
+    channelModel->SetAttribute("Scenario", StringValue("UMa"));
+    channelModel->SetAttribute("Frequency", DoubleValue(3.5e9));
+    channelModel->SetAttribute("ChannelConditionModel",
+                               PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+    const auto first = RunSimulation(channelModel);
+    const auto second = RunSimulation(channelModel);
+    // the delay spread of every link is a new continuous random value
+    auto it = second.cbegin();
+    for (const double delaySpread : first)
+    {
+        NS_TEST_EXPECT_MSG_NE(delaySpread, *it, "A channel of the first simulation was reused");
+        it++;
+    }
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * Test case that the fixed ray-to-subcluster mapping of the two strongest
  * clusters follows Table 7.5-5 of 3GPP TR 38.901: sub-cluster 2 holds rays
  * 9-12, 17, 18 and sub-cluster 3 rays 13-16 (1-based ray numbers).
@@ -5206,6 +5289,7 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
     AddTestCase(new ThreeGppSubClusterMappingTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppLosBlockageAttenuationTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppWeakClusterRemovalTest(), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppChannelModelReuseTest(), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppClusterShadowingUpdateTest("InH-OfficeOpen", true),
                 TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppClusterShadowingUpdateTest("InH-OfficeOpen", false),

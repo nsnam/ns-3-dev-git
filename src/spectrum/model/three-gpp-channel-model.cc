@@ -1296,6 +1296,27 @@ ThreeGppChannelModel::ThreeGppChannelModel()
 ThreeGppChannelModel::~ThreeGppChannelModel()
 {
     NS_LOG_FUNCTION(this);
+    m_clearCachesEvent.Cancel();
+}
+
+void
+ThreeGppChannelModel::ScheduleClearCaches()
+{
+    if (!m_clearCachesScheduled)
+    {
+        m_clearCachesScheduled = true;
+        m_clearCachesEvent =
+            Simulator::ScheduleDestroy(&ThreeGppChannelModel::HandleSimulatorDestroy, this);
+    }
+}
+
+void
+ThreeGppChannelModel::HandleSimulatorDestroy()
+{
+    NS_LOG_FUNCTION(this);
+    m_clearCachesScheduled = false;
+    m_channelMatrixMap.clear();
+    m_channelParamsMap.clear();
 }
 
 void
@@ -2796,6 +2817,7 @@ ThreeGppChannelModel::GetChannel(Ptr<const MobilityModel> aMob,
                                                                       bMobOrdered,
                                                                       aAntenna,
                                                                       bAntenna));
+        ScheduleClearCaches();
     }
     else
     {

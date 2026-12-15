@@ -118,6 +118,7 @@ ThreeGppV2vUrbanPropagationLossModel::GetAdditionalNlosvLoss(Ptr<MobilityModel> 
     {
         it->second.m_blockerDraw = m_uniformVar->GetValue() * 100.0;
         it->second.m_normalDraw = m_normalVar->GetValue();
+        ScheduleClearCaches();
     }
     double additionalLoss = 0;
     double blockerHeight = 0;
@@ -221,6 +222,13 @@ ThreeGppV2vUrbanPropagationLossModel::GetShadowingCorrelationDistance(
     }
 
     return correlationDistance;
+}
+
+void
+ThreeGppV2vUrbanPropagationLossModel::ClearCaches() const
+{
+    ThreeGppPropagationLossModel::ClearCaches();
+    m_nlosvBlockageMap.clear();
 }
 
 int64_t

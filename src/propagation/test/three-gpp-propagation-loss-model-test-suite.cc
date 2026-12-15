@@ -2054,6 +2054,107 @@ ThreeGppUmiBsIdentificationTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for a propagation loss model used in two simulations. The random
+ * realizations of a link, or of a node, are kept during a simulation, but the node
+ * ids are reused after Simulator::Destroy(), so the second simulation must draw
+ * new ones. Each test covers one of the realizations.
+ */
+class ThreeGppLossModelReuseTestCase : public TestCase
+{
+  public:
+    /// A propagation loss model and the state of its links
+    struct Config
+    {
+        std::string realization;                 ///< the realization under test
+        std::string lossModel;                   ///< type id of the propagation loss model
+        double frequency;                        ///< carrier frequency in Hz
+        ChannelCondition::LosConditionValue los; ///< LOS state of the links
+        ChannelCondition::O2iConditionValue o2i; ///< O2I state of the links
+        bool shadowing;                          ///< whether the shadowing is enabled
+        double utHeight;                         ///< UT height in m
+        double distance;                         ///< 2D distance of the links in m
+        double speed;                            ///< speed of the UTs in m/s
+    };
+
+    /**
+     * Constructor.
+     * @param config The propagation loss model and the state of its links.
+     */
+    ThreeGppLossModelReuseTestCase(const Config& config);
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Compute the path loss of the links of a new simulation, and destroy it.
+     *
+     * @return The path loss in dB of each link.
+     */
+    std::vector<double> RunSimulation();
+
+    Config m_config;                               ///< the model and the state of its links
+    Ptr<ThreeGppPropagationLossModel> m_lossModel; ///< the propagation loss model
+    const uint32_t m_numLinks{50};                 ///< number of links
+};
+
+ThreeGppLossModelReuseTestCase::ThreeGppLossModelReuseTestCase(const Config& config)
+    : TestCase("Test that the " + config.realization + " is drawn again after Simulator::Destroy"),
+      m_config(config)
+{
+}
+
+std::vector<double>
+ThreeGppLossModelReuseTestCase::RunSimulation()
+{
+    NodeContainer bss(1);
+    auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+    bsMob->SetPosition(Vector(0, 0, 25));
+    bss.Get(0)->AggregateObject(bsMob);
+    NodeContainer uts(m_numLinks);
+    std::vector<double> losses;
+    for (auto it = uts.Begin(); it != uts.End(); ++it)
+    {
+        auto utMob = CreateObject<ConstantVelocityMobilityModel>();
+        utMob->SetPosition(Vector(m_config.distance, 0, m_config.utHeight));
+        utMob->SetVelocity(Vector(0, m_config.speed, 0));
+        (*it)->AggregateObject(utMob);
+        losses.push_back(-m_lossModel->CalcRxPower(0, bsMob, utMob));
+        NS_TEST_EXPECT_MSG_EQ_TOL(-m_lossModel->CalcRxPower(0, bsMob, utMob),
+                                  losses.back(),
+                                  1e-9,
+                                  "The " << m_config.realization << " is not kept");
+    }
+    Simulator::Destroy();
+    return losses;
+}
+
+void
+ThreeGppLossModelReuseTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    auto condModel = CreateObject<FixedConditionModel>();
+    condModel->m_cond->SetLosCondition(m_config.los);
+    condModel->m_cond->SetO2iCondition(m_config.o2i);
+    condModel->m_cond->SetO2iLowHighCondition(ChannelCondition::LOW);
+    ObjectFactory factory(m_config.lossModel);
+    factory.Set("Frequency", DoubleValue(m_config.frequency));
+    factory.Set("ShadowingEnabled", BooleanValue(m_config.shadowing));
+    factory.Set("ChannelConditionModel", PointerValue(condModel));
+    m_lossModel = factory.Create<ThreeGppPropagationLossModel>();
+
+    const auto first = RunSimulation();
+    const auto second = RunSimulation();
+    NS_TEST_EXPECT_MSG_EQ((first == second),
+                          false,
+                          "The " << m_config.realization << " of the first simulation was reused");
+    m_lossModel = nullptr;
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test case for the O2I vehicular penetration loss of TR 38.901 Sec. 7.4.3.2:
  * the loss drawn for a UT moving at vehicular speed must be kept after the UT
  * slows down below 30 km/h and speeds up again, instead of dropping to 0 dB.
@@ -2646,6 +2747,67 @@ ThreeGppPropagationLossModelsTestSuite::ThreeGppPropagationLossModelsTestSuite()
     AddTestCase(new ThreeGppRmaO2iSub6GhzTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUmaEnvironmentHeightTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUmiBsIdentificationTestCase, TestCase::Duration::QUICK);
+    const std::vector<ThreeGppLossModelReuseTestCase::Config> reuseConfigs{
+        {"shadowing",
+         "ns3::ThreeGppUmaPropagationLossModel",
+         28e9,
+         ChannelCondition::LOS,
+         ChannelCondition::O2O,
+         true,
+         1.5,
+         100,
+         0},
+        {"O2I loss below 6 GHz",
+         "ns3::ThreeGppUmaPropagationLossModel",
+         3.5e9,
+         ChannelCondition::LOS,
+         ChannelCondition::O2I,
+         false,
+         1.5,
+         100,
+         0},
+        {"O2I loss above 6 GHz",
+         "ns3::ThreeGppUmaPropagationLossModel",
+         28e9,
+         ChannelCondition::LOS,
+         ChannelCondition::O2I,
+         false,
+         1.5,
+         100,
+         0},
+        {"vehicular O2I loss",
+         "ns3::ThreeGppUmaPropagationLossModel",
+         28e9,
+         ChannelCondition::LOS,
+         ChannelCondition::O2O,
+         false,
+         1.5,
+         100,
+         15},
+        // beyond the breakpoint distance of every environment height but 1 m
+        {"environment height",
+         "ns3::ThreeGppUmaPropagationLossModel",
+         0.7e9,
+         ChannelCondition::LOS,
+         ChannelCondition::O2O,
+         false,
+         22.5,
+         1400,
+         0},
+        {"vehicle blockage loss",
+         "ns3::ThreeGppV2vUrbanPropagationLossModel",
+         5.9e9,
+         ChannelCondition::NLOSv,
+         ChannelCondition::O2O,
+         false,
+         1.5,
+         100,
+         0},
+    };
+    for (const auto& config : reuseConfigs)
+    {
+        AddTestCase(new ThreeGppLossModelReuseTestCase(config), TestCase::Duration::QUICK);
+    }
     AddTestCase(new ThreeGppO2iVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppV2vVehicularLossTestCase, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppV2vNlosvBlockageTestCase, TestCase::Duration::QUICK);

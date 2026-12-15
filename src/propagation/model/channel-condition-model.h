@@ -8,6 +8,7 @@
 #ifndef CHANNEL_CONDITION_MODEL_H
 #define CHANNEL_CONDITION_MODEL_H
 
+#include "ns3/event-id.h"
 #include "ns3/nstime.h"
 #include "ns3/object.h"
 #include "ns3/random-variable-stream.h"
@@ -359,6 +360,21 @@ class ChannelConditionModel : public Object
     virtual uint32_t GetSpatialConsistencyRegion(Ptr<const MobilityModel> terminal,
                                                  Ptr<const ChannelCondition> cond) const;
 
+  protected:
+    /**
+     * @brief Clear the values cached per node or per link. It is called by
+     *        Simulator::Destroy(), as the node ids are reused by the following
+     *        simulation. The subclasses with other caches override it and call the
+     *        one of their parent class.
+     */
+    virtual void ClearCaches() const;
+
+    /**
+     * @brief Let Simulator::Destroy() call ClearCaches(). It must be called when a
+     *        value is added to a cache, and only schedules one call per simulation.
+     */
+    void ScheduleClearCaches() const;
+
   private:
     /**
      * @brief Check whether a node is a site, i.e., whether it holds a net
@@ -370,6 +386,11 @@ class ChannelConditionModel : public Object
      */
     bool IsSiteNode(Ptr<const Node> node) const;
 
+    /**
+     * @brief Clear the caches when the simulation is destroyed.
+     */
+    void HandleSimulatorDestroy() const;
+
     /// enables inter-UE (drop-based) spatial consistency, see the InterUeSpatialConsistency
     /// attribute
     bool m_interUeSpatialConsistency{false};
@@ -377,6 +398,9 @@ class ChannelConditionModel : public Object
     std::string m_siteNetDeviceTypes;
     /// whether each node queried so far is a site, keyed by node id
     mutable std::unordered_map<uint32_t, bool> m_isSiteNodeCache;
+    mutable EventId
+        m_clearCachesEvent; //!< event clearing the caches when the simulation is destroyed
+    mutable bool m_clearCachesScheduled{false}; //!< whether m_clearCachesEvent is scheduled
 };
 
 /**
@@ -632,6 +656,7 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
 
   protected:
     void DoDispose() override;
+    void ClearCaches() const override;
 
     /**
      * Determine the density of vehicles in a V2V scenario.
@@ -754,7 +779,7 @@ class ThreeGppChannelConditionModel : public ChannelConditionModel
         Time m_generatedTime;              //!< the time when the condition was generated
     };
 
-    std::unordered_map<uint32_t, Item>
+    mutable std::unordered_map<uint32_t, Item>
         m_channelConditionMap; //!< map to store the channel conditions
     Time m_updatePeriod;       //!< the update period for the channel condition
 

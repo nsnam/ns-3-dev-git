@@ -14,6 +14,7 @@
 #include "matrix-based-channel-model.h"
 
 #include "ns3/channel-condition-model.h"
+#include "ns3/event-id.h"
 #include "ns3/spatial-gaussian-field.h"
 
 #include <array>
@@ -1284,6 +1285,18 @@ class ThreeGppChannelModel : public MatrixBasedChannelModel
                              Ptr<const ChannelMatrix> channelMatrix) const;
 
     /**
+     * @brief Let Simulator::Destroy() clear the stored channels, as the node ids are
+     *        reused by the following simulation. It must be called when a channel is
+     *        stored, and only schedules one call per simulation.
+     */
+    void ScheduleClearCaches();
+
+    /**
+     * @brief Clear the stored channels when the simulation is destroyed.
+     */
+    void HandleSimulatorDestroy();
+
+    /**
      * map containing the channel realizations per a pair of
      * PhasedAntennaArray instances; the key of this map is reciprocal
      * uniquely identifies a pair of PhasedAntennaArrays
@@ -1295,6 +1308,8 @@ class ThreeGppChannelModel : public MatrixBasedChannelModel
      * nodes
      */
     std::unordered_map<uint64_t, Ptr<ThreeGppChannelParams>> m_channelParamsMap;
+    EventId m_clearCachesEvent; //!< event clearing the caches when the simulation is destroyed
+    bool m_clearCachesScheduled{false}; //!< whether m_clearCachesEvent is scheduled
     /// the channel update period enables spatial consistency, procedure A
     Time m_updatePeriod;
     /// the operating frequency

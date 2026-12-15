@@ -16,6 +16,7 @@
 #include "ns3/object-factory.h"
 #include "ns3/pointer.h"
 #include "ns3/rng-seed-manager.h"
+#include "ns3/simple-net-device.h"
 #include "ns3/simulator.h"
 #include "ns3/string.h"
 #include "ns3/test.h"
@@ -399,6 +400,120 @@ ThreeGppO2iDistanceTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for a channel condition model used in several simulations. The node
+ * ids are reused after Simulator::Destroy(), so the BS found in a simulation must
+ * not be taken as the BS of the following ones. The BS is the lower node, so that
+ * it can only be identified by its net device.
+ */
+class ChannelConditionModelSiteCacheTestCase : public TestCase
+{
+  public:
+    ChannelConditionModelSiteCacheTestCase()
+        : TestCase("Test that the BS is identified again after Simulator::Destroy")
+    {
+    }
+
+  private:
+    void DoRun() override;
+};
+
+void
+ChannelConditionModelSiteCacheTestCase::DoRun()
+{
+    auto condModel = CreateObject<AlwaysLosChannelConditionModel>();
+    condModel->SetAttribute("SiteNetDeviceTypes", StringValue("ns3::SimpleNetDevice"));
+    for (const uint32_t bsId : {0, 1, 0})
+    {
+        NodeContainer nodes(2);
+        const uint32_t utId = 1 - bsId;
+        // the test is only meaningful if the simulations share the node ids
+        NS_TEST_ASSERT_MSG_EQ(nodes.Get(bsId)->GetId(), bsId, "Unexpected BS node id");
+        NS_TEST_ASSERT_MSG_EQ(nodes.Get(utId)->GetId(), utId, "Unexpected UT node id");
+        auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+        bsMob->SetPosition(Vector(0, 0, 10));
+        nodes.Get(bsId)->AggregateObject(bsMob);
+        nodes.Get(bsId)->AddDevice(CreateObject<SimpleNetDevice>());
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(100, 0, 22.5));
+        nodes.Get(utId)->AggregateObject(utMob);
+
+        const auto [bs, ut] = condModel->GetBsAndUt(bsMob, utMob);
+        NS_TEST_EXPECT_MSG_EQ(bs, bsMob, "Wrong BS, node " << bsId << " is the BS");
+        NS_TEST_EXPECT_MSG_EQ(ut, utMob, "Wrong UT, node " << utId << " is the UT");
+        Simulator::Destroy();
+    }
+}
+
+/**
+ * @ingroup propagation-tests
+ *
+ * Test case for a 3GPP channel condition model used in two simulations. The
+ * condition of a link is kept during a simulation, but the node ids are reused
+ * after Simulator::Destroy(), so the second simulation must compute new ones. The
+ * links are always in LOS in the first one, and almost never in the second one.
+ */
+class ThreeGppChannelConditionReuseTestCase : public TestCase
+{
+  public:
+    ThreeGppChannelConditionReuseTestCase()
+        : TestCase("Test that the channel condition is computed again after Simulator::Destroy")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /**
+     * Compute the share of LOS links of a new simulation, and destroy it.
+     *
+     * @param condModel The channel condition model.
+     * @param distance The 2D distance of the links in m.
+     * @return The share of LOS links.
+     */
+    double RunSimulation(Ptr<ChannelConditionModel> condModel, double distance) const;
+
+    const uint32_t m_numLinks{100}; ///< number of links
+};
+
+double
+ThreeGppChannelConditionReuseTestCase::RunSimulation(Ptr<ChannelConditionModel> condModel,
+                                                     double distance) const
+{
+    NodeContainer bss(1);
+    auto bsMob = CreateObject<ConstantPositionMobilityModel>();
+    bsMob->SetPosition(Vector(0, 0, 10));
+    bss.Get(0)->AggregateObject(bsMob);
+    NodeContainer uts(m_numLinks);
+    double losShare = 0;
+    for (auto it = uts.Begin(); it != uts.End(); ++it)
+    {
+        auto utMob = CreateObject<ConstantPositionMobilityModel>();
+        utMob->SetPosition(Vector(distance, 0, 1.5));
+        (*it)->AggregateObject(utMob);
+        losShare +=
+            static_cast<double>(condModel->GetChannelCondition(bsMob, utMob)->IsLos()) / m_numLinks;
+    }
+    Simulator::Destroy();
+    return losShare;
+}
+
+void
+ThreeGppChannelConditionReuseTestCase::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+
+    auto condModel = CreateObject<ThreeGppUmiStreetCanyonChannelConditionModel>();
+    // TR 38.901 Table 7.4.2-1: LOS probability of 1 up to 18 m, and of 0.4% at 5 km
+    NS_TEST_EXPECT_MSG_EQ_TOL(RunSimulation(condModel, 15), 1, 1e-9, "Links not in LOS");
+    NS_TEST_EXPECT_MSG_LT(RunSimulation(condModel, 5000),
+                          0.1,
+                          "The conditions of the first simulation were reused");
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * Test suite for the channel condition models
  */
 class ChannelConditionModelsTestSuite : public TestSuite
@@ -411,6 +526,8 @@ ChannelConditionModelsTestSuite::ChannelConditionModelsTestSuite()
     : TestSuite("propagation-channel-condition-model", Type::UNIT)
 {
     AddTestCase(new ThreeGppChannelConditionModelTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ChannelConditionModelSiteCacheTestCase, TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppChannelConditionReuseTestCase, TestCase::Duration::QUICK);
 
     // LOS probabilities of TR 38.901 Table 7.4.2-1, for a UT height up to 13 m
     const auto rmaProbability = [](double distance) {

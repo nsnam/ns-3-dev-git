@@ -290,12 +290,39 @@ ChannelConditionModel::ChannelConditionModel()
 
 ChannelConditionModel::~ChannelConditionModel()
 {
+    m_clearCachesEvent.Cancel();
 }
 
 bool
 ChannelConditionModel::IsInterUeSpatialConsistencyEnabled() const
 {
     return m_interUeSpatialConsistency;
+}
+
+void
+ChannelConditionModel::ClearCaches() const
+{
+    NS_LOG_FUNCTION(this);
+    m_isSiteNodeCache.clear();
+}
+
+void
+ChannelConditionModel::ScheduleClearCaches() const
+{
+    if (!m_clearCachesScheduled)
+    {
+        m_clearCachesScheduled = true;
+        m_clearCachesEvent =
+            Simulator::ScheduleDestroy(&ChannelConditionModel::HandleSimulatorDestroy, this);
+    }
+}
+
+void
+ChannelConditionModel::HandleSimulatorDestroy() const
+{
+    NS_LOG_FUNCTION(this);
+    m_clearCachesScheduled = false;
+    ClearCaches();
 }
 
 bool
@@ -306,6 +333,7 @@ ChannelConditionModel::IsSiteNode(Ptr<const Node> node) const
     {
         return it->second;
     }
+    ScheduleClearCaches();
     // Looked up by name, so that the site devices of modules this one does
     // not depend on (lte, nr) are recognized when their module is loaded.
     std::vector<TypeId> siteTypes;
@@ -556,6 +584,13 @@ ThreeGppChannelConditionModel::DoDispose()
     m_updatePeriod = Seconds(0);
 }
 
+void
+ThreeGppChannelConditionModel::ClearCaches() const
+{
+    ChannelConditionModel::ClearCaches();
+    m_channelConditionMap.clear();
+}
+
 Ptr<ChannelCondition>
 ThreeGppChannelConditionModel::GetChannelCondition(Ptr<const MobilityModel> a,
                                                    Ptr<const MobilityModel> b) const
@@ -595,12 +630,12 @@ ThreeGppChannelConditionModel::GetChannelCondition(Ptr<const MobilityModel> a,
     {
         // the 2D-in distance of an O2I link is kept across the updates of its condition
         cond = ComputeChannelCondition(a, b, update ? cond->GetO2iDistance2dIn() : std::nullopt);
-        // store the channel condition in m_channelConditionMap, used as cache.
-        // For this reason you see a const_cast.
+        // store the channel condition in m_channelConditionMap, used as cache
         Item mapItem;
         mapItem.m_condition = cond;
         mapItem.m_generatedTime = Simulator::Now();
-        const_cast<ThreeGppChannelConditionModel*>(this)->m_channelConditionMap[key] = mapItem;
+        m_channelConditionMap[key] = mapItem;
+        ScheduleClearCaches();
     }
 
     return cond;

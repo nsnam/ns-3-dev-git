@@ -403,6 +403,35 @@ ThreeGppPropagationLossModel::ThreeGppPropagationLossModel()
 ThreeGppPropagationLossModel::~ThreeGppPropagationLossModel()
 {
     NS_LOG_FUNCTION(this);
+    m_clearCachesEvent.Cancel();
+}
+
+void
+ThreeGppPropagationLossModel::ClearCaches() const
+{
+    NS_LOG_FUNCTION(this);
+    m_shadowingMap.clear();
+    m_o2iLossMap.clear();
+    m_o2iVehicularUtLossMap.clear();
+}
+
+void
+ThreeGppPropagationLossModel::ScheduleClearCaches() const
+{
+    if (!m_clearCachesScheduled)
+    {
+        m_clearCachesScheduled = true;
+        m_clearCachesEvent =
+            Simulator::ScheduleDestroy(&ThreeGppPropagationLossModel::HandleSimulatorDestroy, this);
+    }
+}
+
+void
+ThreeGppPropagationLossModel::HandleSimulatorDestroy() const
+{
+    NS_LOG_FUNCTION(this);
+    m_clearCachesScheduled = false;
+    ClearCaches();
 }
 
 void
@@ -602,6 +631,7 @@ ThreeGppPropagationLossModel::GetO2iSub6GhzPenetrationLoss(
         // add a new entry in the map and update the iterator
         O2iLossMapItem newItem;
         it = m_o2iLossMap.insert(it, std::make_pair(key, newItem));
+        ScheduleClearCaches();
     }
 
     if (notFound || newCondition)
@@ -683,6 +713,7 @@ ThreeGppPropagationLossModel::GetO2iLowPenetrationLoss(
         // add a new entry in the map and update the iterator
         O2iLossMapItem newItem;
         it = m_o2iLossMap.insert(it, std::make_pair(key, newItem));
+        ScheduleClearCaches();
     }
 
     if (notFound || newCondition)
@@ -765,6 +796,7 @@ ThreeGppPropagationLossModel::GetO2iHighPenetrationLoss(
         // add a new entry in the map and update the iterator
         O2iLossMapItem newItem;
         it = m_o2iLossMap.insert(it, std::make_pair(key, newItem));
+        ScheduleClearCaches();
     }
 
     if (notFound || newCondition)
@@ -886,6 +918,7 @@ ThreeGppPropagationLossModel::GetShadowing(Ptr<MobilityModel> a,
         // add a new entry in the map and update the iterator
         ShadowingMapItem newItem;
         it = m_shadowingMap.insert(it, std::make_pair(key, newItem));
+        ScheduleClearCaches();
     }
 
     if (notFound || newCondition)
@@ -1077,6 +1110,7 @@ ThreeGppPropagationLossModel::GetO2iVehicularLoss(Ptr<MobilityModel> a,
             if (inserted)
             {
                 it->second = m_normalO2iVehicularLossVar->GetValue();
+                ScheduleClearCaches();
             }
 
             // Sum vehicle individual losses
@@ -1397,6 +1431,13 @@ ThreeGppUmaPropagationLossModel::~ThreeGppUmaPropagationLossModel()
     NS_LOG_FUNCTION(this);
 }
 
+void
+ThreeGppUmaPropagationLossModel::ClearCaches() const
+{
+    ThreeGppPropagationLossModel::ClearCaches();
+    m_environmentHeightMap.clear();
+}
+
 double
 ThreeGppUmaPropagationLossModel::GetBpDistance(Ptr<MobilityModel> a, Ptr<MobilityModel> b) const
 {
@@ -1425,6 +1466,7 @@ ThreeGppUmaPropagationLossModel::GetBpDistance(Ptr<MobilityModel> a, Ptr<Mobilit
     {
         it->second.m_groundDraw = m_uniformVar->GetValue();
         it->second.m_heightDraw = m_uniformVar->GetValue();
+        ScheduleClearCaches();
     }
 
     // compute hE (see 3GPP TR 38.901, Table 7.4.1-1, Note 1)

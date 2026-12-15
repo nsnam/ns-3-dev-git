@@ -11,6 +11,8 @@
 #include "channel-condition-model.h"
 #include "propagation-loss-model.h"
 
+#include "ns3/event-id.h"
+
 #include <optional>
 #include <tuple>
 
@@ -112,6 +114,15 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
                                                   double corrDist);
 
   private:
+    /**
+     * @brief Clear the caches when the simulation is destroyed.
+     */
+    void HandleSimulatorDestroy() const;
+
+    mutable EventId
+        m_clearCachesEvent; //!< event clearing the caches when the simulation is destroyed
+    mutable bool m_clearCachesScheduled{false}; //!< whether m_clearCachesEvent is scheduled
+
     /**
      * Computes the received power by applying the pathloss model described in
      * 3GPP TR 38.901
@@ -365,6 +376,21 @@ class ThreeGppPropagationLossModel : public PropagationLossModel
 
     void DoDispose() override;
     void NotifyConstructionCompleted() override;
+
+    /**
+     * @brief Clear the values cached per node or per link. It is called by
+     *        Simulator::Destroy(), as the node ids are reused by the following
+     *        simulation. The subclasses with other caches override it and call the
+     *        one of their parent class.
+     */
+    virtual void ClearCaches() const;
+
+    /**
+     * @brief Let Simulator::Destroy() call ClearCaches(). It must be called when a
+     *        value is added to a cache, and only schedules one call per simulation.
+     */
+    void ScheduleClearCaches() const;
+
     /**
      * @brief Returns a a single, link-specific, uniformly distributed variable
      *        value depending on the specific 3GPP scenario (UMa, UMi-Street Canyon, RMa),
@@ -622,6 +648,7 @@ class ThreeGppUmaPropagationLossModel : public ThreeGppPropagationLossModel
 
   private:
     int64_t DoAssignStreams(int64_t stream) override;
+    void ClearCaches() const override;
 
     /**
      * @brief Computes the pathloss between a and b considering that the line of
