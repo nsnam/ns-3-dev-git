@@ -1002,7 +1002,9 @@ dense urban, urban, suburban and rural.
   * Line of Sight and Not Line of Sight (LOS/NLOS) probability models (3GPP TR 38.811, Sec. 6.6.1)
   * Path loss, shadowing models and clutter loss (3GPP TR 38.811, Sec. 6.6.2)
   * Atmospheric absorption model (3GPP TR 38.811, Sec. 6.6.4)
-  * Ionospheric and tropospheric scintillation (3GPP TR 38.811, Sec. 6.6.6)
+  * Ionospheric and tropospheric scintillation (3GPP TR 38.811, Sec. 6.6.6). The
+    ionospheric one applies below 6 GHz to the links whose ground terminal is at a
+    latitude of at most 20 degrees, north or south.
   * All the features already implemented in `ThreeGppPropagationLossModel <index.html#threegpppropagationlossmodel>`_
 
 

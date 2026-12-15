@@ -298,6 +298,34 @@ ComputeIonosphericPlusTroposphericScintillationLoss(double freq,
     return loss;
 }
 
+/// Maximum latitude in degrees, north and south, with ionospheric scintillation loss,
+/// 3GPP TR 38.811 Sec. 6.6.6.1.4.
+constexpr double kMaxIonosphericScintillationLatitude = 20.0;
+
+/**
+ * @brief Whether the ground terminal of an NTN link is in the equatorial region where
+ * the ionospheric scintillation loss applies (3GPP TR 38.811, Sec 6.6.6.1.4). The
+ * loss is 0 dB at the other latitudes.
+ *
+ * @param a the mobility model of one end of the link
+ * @param b the mobility model of the other end of the link
+ *
+ * @return true if the latitude of the lower end of the link is at most 20 degrees,
+ * north or south
+ */
+bool
+IsInIonosphericScintillationRegion(ns3::Ptr<const ns3::MobilityModel> a,
+                                   ns3::Ptr<const ns3::MobilityModel> b)
+{
+    const auto aPos = ns3::DynamicCast<const ns3::GeocentricConstantPositionMobilityModel>(a)
+                          ->GetGeographicPosition();
+    const auto bPos = ns3::DynamicCast<const ns3::GeocentricConstantPositionMobilityModel>(b)
+                          ->GetGeographicPosition();
+    // (latitude, longitude, altitude)
+    const double latitude = aPos.z < bPos.z ? aPos.x : bPos.x;
+    return std::abs(latitude) <= kMaxIonosphericScintillationLatitude;
+}
+
 /**
  * @brief Computes the clutter loss using the formula
  * described in 3GPP TR 38.811, Sec 6.6.6.1-4 and 6.6.6.2, respectively.
@@ -2050,7 +2078,8 @@ ThreeGppNTNPropagationLossModel::GetTypeId()
             .AddAttribute(
                 "IonosphericScintillationLossEnabled",
                 "Whether to apply the ionospheric scintillation loss "
-                "(3GPP TR 38.811, Sec 6.6.6.1-4; applied below 6 GHz)",
+                "(3GPP TR 38.811, Sec 6.6.6.1-4; applied below 6 GHz to the ground terminals "
+                "at latitudes of at most 20 degrees, north or south)",
                 BooleanValue(true),
                 MakeBooleanAccessor(&ThreeGppNTNPropagationLossModel::m_ionoScintLossEnabled),
                 MakeBooleanChecker())
@@ -2096,9 +2125,10 @@ ThreeGppNTNPropagationLossModel::GetLossLos(Ptr<MobilityModel> a, Ptr<MobilityMo
     loss += ComputeAtmosphericAbsorptionLoss(m_frequency, elevAngle);
 
     // Apply Ionospheric plus Tropospheric Scintillation Loss
+    const bool ionoScintLoss = m_ionoScintLossEnabled && IsInIonosphericScintillationRegion(a, b);
     loss += ComputeIonosphericPlusTroposphericScintillationLoss(m_frequency,
                                                                 elevAngleQuantized,
-                                                                m_ionoScintLossEnabled,
+                                                                ionoScintLoss,
                                                                 m_tropoScintLossEnabled);
 
     NS_LOG_DEBUG("Loss " << loss);
@@ -2134,9 +2164,10 @@ ThreeGppNTNPropagationLossModel::GetLossNlos(Ptr<MobilityModel> a, Ptr<MobilityM
     loss += ComputeAtmosphericAbsorptionLoss(m_frequency, elevAngle);
 
     // Apply Ionospheric plus Tropospheric Scintillation Loss
+    const bool ionoScintLoss = m_ionoScintLossEnabled && IsInIonosphericScintillationRegion(a, b);
     loss += ComputeIonosphericPlusTroposphericScintillationLoss(m_frequency,
                                                                 elevAngleQuantized,
-                                                                m_ionoScintLossEnabled,
+                                                                ionoScintLoss,
                                                                 m_tropoScintLossEnabled);
 
     NS_LOG_DEBUG("Loss " << loss);

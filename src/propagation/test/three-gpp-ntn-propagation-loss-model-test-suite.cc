@@ -16,12 +16,16 @@
 #include "ns3/geographic-positions.h"
 #include "ns3/log.h"
 #include "ns3/mobility-helper.h"
+#include "ns3/object-factory.h"
+#include "ns3/pointer.h"
 #include "ns3/simulator.h"
 #include "ns3/test.h"
 #include "ns3/three-gpp-propagation-loss-model.h"
 #include "ns3/three-gpp-v2v-propagation-loss-model.h"
 
 #include <cmath>
+#include <string>
+#include <vector>
 
 using namespace ns3;
 
@@ -396,9 +400,10 @@ ThreeGppNTNPropagationLossModelCoincidentTestCase::DoRun()
  * Test case for the attributes disabling the scintillation losses in the NTN
  * path loss models.
  *
- * The TR 38.811 scintillation losses are applied unconditionally in their
- * respective frequency ranges: ionospheric (Sec 6.6.6.1-4) below 6 GHz and
- * tropospheric (Sec 6.6.6.2) at 6 GHz and above. The
+ * The TR 38.811 scintillation losses are applied in their respective frequency
+ * ranges: ionospheric (Sec 6.6.6.1-4) below 6 GHz, for a ground terminal near the
+ * equator as the one of this test, and tropospheric (Sec 6.6.6.2) at 6 GHz and
+ * above. The
  * IonosphericScintillationLossEnabled and TroposphericScintillationLossEnabled
  * attributes (default true) allow either term to be excluded, e.g. to match
  * study assumptions that zero ionospheric scintillation such as TR 38.821
@@ -520,6 +525,105 @@ ThreeGppNTNPropagationLossModelScintillationToggleTestCase::DoRun()
 /**
  * @ingroup propagation-tests
  *
+ * Test case for the latitudes of the ionospheric scintillation loss of TR 38.811
+ * Sec. 6.6.6.1.4. The loss of 6.22 / f^1.5 dB, with f in GHz, applies below 6 GHz
+ * to the ground terminals at latitudes of at most 20 degrees, north or south, and
+ * is 0 dB for the others, whatever the latitude of the satellite, the end of the
+ * link holding the terminal, and the LOS state. It is measured as the difference
+ * between the path losses with and without it.
+ */
+class ThreeGppNTNIonosphericScintillationLatitudeTestCase : public TestCase
+{
+  public:
+    ThreeGppNTNIonosphericScintillationLatitudeTestCase()
+        : TestCase("Latitudes of the NTN ionospheric scintillation loss")
+    {
+    }
+
+  private:
+    void DoRun() override;
+
+    /// Latitudes of both ends of a link
+    struct Link
+    {
+        double terminalLatitude;  ///< latitude of the ground terminal in degrees
+        double satelliteLatitude; ///< latitude of the satellite in degrees
+        bool hasLoss;             ///< whether the ionospheric scintillation loss applies
+    };
+
+    const std::vector<Link> m_links{
+        {0, 0, true},
+        {19.9, 19.9, true},
+        {-19.9, -19.9, true},
+        {20.1, 20.1, false},
+        {-20.1, -20.1, false},
+        {41.4, 41.4, false},
+        {-70, -70, false},
+        // the satellite is on the other side of the limit
+        {19, 22, true},
+        {22, 19, false},
+    }; ///< the links of the test
+    const double m_satelliteAltitude{600e3}; ///< satellite altitude in m
+};
+
+void
+ThreeGppNTNIonosphericScintillationLatitudeTestCase::DoRun()
+{
+    const std::vector<std::string> scenarios{"DenseUrban", "Urban", "Suburban", "Rural"};
+    const std::vector<Ptr<ChannelConditionModel>> conditionModels{
+        CreateObject<AlwaysLosChannelConditionModel>(),
+        CreateObject<NeverLosChannelConditionModel>()};
+    for (const auto& scenario : scenarios)
+    {
+        for (const auto& conditionModel : conditionModels)
+        {
+            for (const double fcGhz : {2.0, 5.0, 20.0})
+            {
+                ObjectFactory factory("ns3::ThreeGppNTN" + scenario + "PropagationLossModel");
+                factory.Set("Frequency", DoubleValue(fcGhz * 1e9));
+                factory.Set("ShadowingEnabled", BooleanValue(false));
+                factory.Set("ChannelConditionModel", PointerValue(conditionModel));
+                auto lossOn = factory.Create<ThreeGppPropagationLossModel>();
+                factory.Set("IonosphericScintillationLossEnabled", BooleanValue(false));
+                auto lossOff = factory.Create<ThreeGppPropagationLossModel>();
+                for (const auto& link : m_links)
+                {
+                    NodeContainer nodes(2);
+                    auto terminal = CreateObject<GeocentricConstantPositionMobilityModel>();
+                    terminal->SetGeographicPosition(Vector(link.terminalLatitude, 10, 1.5));
+                    nodes.Get(0)->AggregateObject(terminal);
+                    auto satellite = CreateObject<GeocentricConstantPositionMobilityModel>();
+                    satellite->SetGeographicPosition(
+                        Vector(link.satelliteLatitude, 10, m_satelliteAltitude));
+                    nodes.Get(1)->AggregateObject(satellite);
+
+                    const double expectedLoss =
+                        link.hasLoss && fcGhz < 6 ? 6.22 / std::pow(fcGhz, 1.5) : 0;
+                    NS_TEST_EXPECT_MSG_EQ_TOL(lossOff->CalcRxPower(0, satellite, terminal) -
+                                                  lossOn->CalcRxPower(0, satellite, terminal),
+                                              expectedLoss,
+                                              1e-6,
+                                              scenario << " downlink at " << fcGhz
+                                                       << " GHz, terminal at latitude "
+                                                       << link.terminalLatitude);
+                    NS_TEST_EXPECT_MSG_EQ_TOL(lossOff->CalcRxPower(0, terminal, satellite) -
+                                                  lossOn->CalcRxPower(0, terminal, satellite),
+                                              expectedLoss,
+                                              1e-6,
+                                              scenario << " uplink at " << fcGhz
+                                                       << " GHz, terminal at latitude "
+                                                       << link.terminalLatitude);
+                }
+            }
+        }
+    }
+
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup propagation-tests
+ *
  * @brief 3GPP NTN Propagation models TestSuite
  *
  * This TestSuite tests the following models:
@@ -541,6 +645,7 @@ ThreeGppNTNPropagationLossModelsTestSuite::ThreeGppNTNPropagationLossModelsTestS
     AddTestCase(new ThreeGppNTNPropagationLossModelGroundToGroundTestCase(), Duration::QUICK);
     AddTestCase(new ThreeGppNTNPropagationLossModelCoincidentTestCase(), Duration::QUICK);
     AddTestCase(new ThreeGppNTNPropagationLossModelScintillationToggleTestCase(), Duration::QUICK);
+    AddTestCase(new ThreeGppNTNIonosphericScintillationLatitudeTestCase(), Duration::QUICK);
 }
 
 /// Static variable for test initialization
