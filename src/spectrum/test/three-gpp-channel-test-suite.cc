@@ -4614,6 +4614,126 @@ ThreeGppDualPolarizedReciprocityTest::DoRun()
 /**
  * @ingroup spectrum-tests
  *
+ * In LOS the first cluster points along the LOS direction (TR 38.901 Step 7)
+ * and its delay is the LOS distance, so the Procedure A angle updates
+ * (7.6-11)-(7.6-14) must move it as the geometric LOS direction moves. The
+ * test walks LOS terminals 16.7 m past a site with 10 ms updates and compares
+ * the four angles of the first cluster with the geometry of the final
+ * positions.
+ */
+class ThreeGppProcedureALosTrackingTest : public TestCase
+{
+  public:
+    /**
+     * Constructor
+     */
+    ThreeGppProcedureALosTrackingTest();
+
+  private:
+    void DoRun() override;
+};
+
+ThreeGppProcedureALosTrackingTest::ThreeGppProcedureALosTrackingTest()
+    : TestCase("Check that Procedure A moves the LOS cluster with the LOS direction")
+{
+}
+
+void
+ThreeGppProcedureALosTrackingTest::DoRun()
+{
+    RngSeedManager::SetSeed(1);
+    RngSeedManager::SetRun(1);
+    auto channel = CreateObject<ThreeGppChannelModel>();
+    channel->SetAttribute("Frequency", DoubleValue(3.5e9));
+    channel->SetAttribute("Scenario", StringValue("UMa"));
+    channel->SetAttribute("UpdatePeriod", TimeValue(MilliSeconds(10)));
+    channel->SetAttribute("ChannelConditionModel",
+                          PointerValue(CreateObject<AlwaysLosChannelConditionModel>()));
+    channel->AssignStreams(1);
+
+    auto site = CreateObject<ConstantPositionMobilityModel>();
+    site->SetPosition(Vector(0.0, 0.0, 25.0));
+    auto siteNode = CreateObject<Node>();
+    siteNode->AggregateObject(site);
+    auto siteAnt = CreateObjectWithAttributes<UniformPlanarArray>("NumRows",
+                                                                  UintegerValue(2),
+                                                                  "NumColumns",
+                                                                  UintegerValue(2));
+
+    // Terminals at 30 km/h in different directions, 60 m to 130 m from the site
+    const uint32_t numLinks = 20;
+    std::vector<Ptr<MobilityModel>> terms;
+    std::vector<Ptr<UniformPlanarArray>> termAnts;
+    for (uint32_t u = 0; u < numLinks; ++u)
+    {
+        const double a = 2.0 * M_PI * u / numLinks;
+        const double r = 60.0 + 3.5 * u;
+        auto moving = CreateObject<ConstantVelocityMobilityModel>();
+        moving->SetPosition(Vector(r * std::cos(a), r * std::sin(a), 1.5));
+        moving->SetVelocity(Vector(8.33 * std::cos(2.3 * u), 8.33 * std::sin(2.3 * u), 0.0));
+        CreateObject<Node>()->AggregateObject(moving);
+        terms.emplace_back(moving);
+        termAnts.push_back(CreateObjectWithAttributes<UniformPlanarArray>("NumRows",
+                                                                          UintegerValue(1),
+                                                                          "NumColumns",
+                                                                          UintegerValue(1)));
+    }
+
+    for (uint32_t step = 0; step <= 200; ++step)
+    {
+        Simulator::Schedule(MilliSeconds(10 * step), [&]() {
+            for (uint32_t l = 0; l < numLinks; ++l)
+            {
+                channel->GetChannel(site, terms[l], siteAnt, termAnts[l]);
+            }
+        });
+    }
+    Simulator::Stop(MilliSeconds(2001));
+    Simulator::Run();
+
+    double worst = 0.0;
+    double moved = 0.0;
+    for (uint32_t l = 0; l < numLinks; ++l)
+    {
+        auto params = DynamicCast<const ThreeGppChannelModel::ThreeGppChannelParams>(
+            channel->GetParams(site, terms[l]));
+        NS_TEST_ASSERT_MSG_EQ(params->m_nodeIds.first,
+                              siteNode->GetId(),
+                              "the site is the transmitter of the drawn link");
+        NS_TEST_ASSERT_MSG_EQ((params->m_generatedTime > Seconds(0)),
+                              true,
+                              "the link was updated, not drawn at the end");
+        const Vector d = terms[l]->GetPosition() - site->GetPosition();
+        const double d2d = std::hypot(d.x, d.y);
+        const double aod = RadiansToDegrees(std::atan2(d.y, d.x));
+        const double zod = RadiansToDegrees(std::atan2(d2d, d.z));
+        const double aoa = RadiansToDegrees(std::atan2(-d.y, -d.x));
+        const double zoa = 180.0 - zod;
+        auto azDiff = [](double a, double b) {
+            const double x = std::fmod(a - b + 540.0, 360.0) - 180.0;
+            return std::abs(x);
+        };
+        worst = std::max({worst,
+                          azDiff(params->m_angle[MatrixBasedChannelModel::AOD_INDEX][0], aod),
+                          std::abs(params->m_angle[MatrixBasedChannelModel::ZOD_INDEX][0] - zod),
+                          azDiff(params->m_angle[MatrixBasedChannelModel::AOA_INDEX][0], aoa),
+                          std::abs(params->m_angle[MatrixBasedChannelModel::ZOA_INDEX][0] - zoa)});
+        const Vector d0 = d - terms[l]->GetVelocity() * 2.0;
+        moved =
+            std::max(moved,
+                     std::abs(zod - RadiansToDegrees(std::atan2(std::hypot(d0.x, d0.y), d0.z))));
+    }
+    NS_TEST_ASSERT_MSG_GT(moved, 1.0, "the terminals move far enough for the check to matter");
+    NS_TEST_ASSERT_MSG_LT(worst,
+                          0.1,
+                          "the LOS cluster ends " << worst
+                                                  << " deg from the geometric LOS direction");
+    Simulator::Destroy();
+}
+
+/**
+ * @ingroup spectrum-tests
+ *
  * A Procedure A update (TR 38.901 Sec. 7.6.3.2) evolves the received spectrum
  * as the motion since the previous update does, without a jump of its own.
  * The Doppler term already rotates every cluster by the phase of that motion,
@@ -5220,6 +5340,7 @@ ThreeGppChannelTestSuite::ThreeGppChannelTestSuite()
     AddTestCase(new ThreeGppRayShiftTest(false), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppDualPolarizedReciprocityTest(true), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppDualPolarizedReciprocityTest(false), TestCase::Duration::QUICK);
+    AddTestCase(new ThreeGppProcedureALosTrackingTest, TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUpdateContinuityTest(true), TestCase::Duration::QUICK);
     AddTestCase(new ThreeGppUpdateContinuityTest(false), TestCase::Duration::QUICK);
 

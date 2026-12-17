@@ -3617,8 +3617,8 @@ ThreeGppChannelModel::UpdateClusterAngles(Ptr<const ThreeGppChannelParams> chann
 {
     NS_LOG_FUNCTION(this);
     // Known limitations with respect to TR 38.901 V18.0.0 Procedure A for moving
-    // base stations (only horizontal velocities, sign of the y term of the ZOD
-    // update, ECEF frames of NTN nodes), see the spectrum module documentation
+    // base stations (only horizontal velocities, ECEF frames of NTN nodes), see
+    // the spectrum module documentation
     NS_ASSERT(prevClusterDelay.size() == channelParams->m_reducedClusterNumber);
     const DoubleVector prevClusterAoa = channelParams->m_angle[AOA_INDEX];
     const DoubleVector prevClusterZoa = channelParams->m_angle[ZOA_INDEX];
@@ -3681,7 +3681,7 @@ ThreeGppChannelModel::UpdateClusterAngles(Ptr<const ThreeGppChannelParams> chann
         (*clusterAngles)[ZOD_INDEX][cInd] =
             prevClusterZod[cInd] +
             RadiansToDegrees((zodSinCos[cInd].second * aodSinCos[cInd].second * vPrimeRx.x +
-                              zodSinCos[cInd].second * -aodSinCos[cInd].first * vPrimeRx.y) /
+                              zodSinCos[cInd].second * aodSinCos[cInd].first * vPrimeRx.y) /
                              (3e8 * prevClusterDelay[cInd]) * deltaT);
 
         (*clusterAngles)[AOA_INDEX][cInd] =

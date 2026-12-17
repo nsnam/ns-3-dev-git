@@ -770,8 +770,6 @@ please have a look at the documentation of the classes
     * only the horizontal (x, y) velocity components are used, in the delay and
       angle updates, the velocity rotation and the 1 m update step check, while a
       satellite has a vertical velocity component with respect to the UT;
-    * the y term of the ZOD update (7.6-12) has the opposite sign of the one of
-      :math:`\hat{\theta}(\theta, \phi)`;
     * NTN nodes report ECEF positions and velocities (e.g.,
       ``LeoCircularOrbitMobilityModel`` and ``GeocentricEcefMobilityModel``), whose
       z axis is not the local vertical;
