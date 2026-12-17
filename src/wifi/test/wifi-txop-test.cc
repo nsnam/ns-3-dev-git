@@ -1992,6 +1992,7 @@ TxopDurationIdTest::DoRun()
     Simulator::ScheduleNow([=] {
         auto packet = Create<Packet>(1500);
         SocketPriorityTag priority;
+        priority.SetPriority(0);
         packet->AddPacketTag(priority);
         ap->Send(packet, sta->GetAddress(), 1);
     });
@@ -2017,7 +2018,7 @@ TxopDurationIdTest::CheckDurationId(Ptr<WifiNetDevice> ap,
     m_sentData = true;
     const auto phy = ap->GetPhy();
     const auto band = phy->GetPhyBand();
-    const auto txopLimit = ap->GetMac()->GetQosTxop(AC_VO)->GetTxopLimit();
+    const auto txopLimit = ap->GetMac()->GetQosTxop(AC_BE)->GetTxopLimit();
     const auto txDuration = WifiPhy::CalculateTxDuration(psdu, txVector, band);
     NS_TEST_EXPECT_MSG_GT(txDuration, txopLimit, "The data MPDU should exceed the TXOP limit");
 
