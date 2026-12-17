@@ -1034,6 +1034,13 @@ Ipv4L3Protocol::IpMulticastForward(Ptr<Ipv4MulticastRoute> mrtentry,
         uint32_t interface = mapIter->first;
         // uint32_t outputTtl = mapIter->second;  // Unused for now
 
+        if (header.GetSource().IsLinkLocal())
+        {
+            NS_LOG_WARN("Cannot forward a multicast packet with a link-local source. Drop.");
+            m_dropTrace(header, p, DROP_ROUTE_ERROR, this, interface);
+            return;
+        }
+
         Ptr<Packet> packet = p->Copy();
         Ipv4Header ipHeader = header;
         if (ipHeader.GetTtl() <= 1)
@@ -1061,10 +1068,18 @@ Ipv4L3Protocol::IpForward(Ptr<Ipv4Route> rtentry, Ptr<const Packet> p, const Ipv
 {
     NS_LOG_FUNCTION(this << rtentry << p << header);
     NS_LOG_LOGIC("Forwarding logic for node: " << m_node->GetId());
+    int32_t interface = GetInterfaceForDevice(rtentry->GetOutputDevice());
+
+    if (header.GetSource().IsLinkLocal() || header.GetDestination().IsLinkLocal())
+    {
+        NS_LOG_WARN("Cannot forward an IPv4 packet with a link-local address. Drop.");
+        m_dropTrace(header, p, DROP_ROUTE_ERROR, this, interface);
+        return;
+    }
+
     // Forwarding
     Ipv4Header ipHeader = header;
     Ptr<Packet> packet = p->Copy();
-    int32_t interface = GetInterfaceForDevice(rtentry->GetOutputDevice());
     if (ipHeader.GetTtl() <= 1)
     {
         // Do not reply to multicast/broadcast IP address

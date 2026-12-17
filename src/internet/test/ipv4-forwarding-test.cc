@@ -8,6 +8,8 @@
 
 #include "ns3/arp-l3-protocol.h"
 #include "ns3/boolean.h"
+#include "ns3/iana-ieee802-numbers.h"
+#include "ns3/iana-internet-protocol-numbers.h"
 #include "ns3/icmpv4-l4-protocol.h"
 #include "ns3/inet-socket-address.h"
 #include "ns3/internet-stack-helper.h"
@@ -205,10 +207,63 @@ Ipv4ForwardingTest::DoRun()
     m_receivedPacket->RemoveAllByteTags();
     m_receivedPacket = nullptr;
 
-    Ptr<Ipv4> ipv4 = fwNode->GetObject<Ipv4>();
+    auto ipv4 = fwNode->GetObject<Ipv4L3Protocol>();
     ipv4->SetAttribute("IpForward", BooleanValue(false));
     SendData(txSocket, "10.0.0.2");
     NS_TEST_EXPECT_MSG_EQ(m_receivedPacket->GetSize(), 0, "IPv4 Forwarding off");
+
+    ipv4->SetAttribute("IpForward", BooleanValue(true));
+    const Ipv4Address linkLocal("169.254.1.2");
+    const Ipv4Address multicast("239.1.2.3");
+    const uint32_t input = ipv4->GetInterfaceForDevice(fwDev2);
+    const uint32_t output = ipv4->GetInterfaceForDevice(fwDev1);
+    auto routing = Ipv4RoutingHelper::GetRouting<Ipv4StaticRouting>(ipv4->GetRoutingProtocol());
+    routing->AddHostRouteTo(linkLocal, output);
+    routing->AddMulticastRoute(linkLocal, multicast, input, {output});
+
+    uint32_t drops = 0;
+    Callback<void,
+             const Ipv4Header&,
+             Ptr<const Packet>,
+             Ipv4L3Protocol::DropReason,
+             Ptr<Ipv4>,
+             uint32_t>
+        countDrop([&](const Ipv4Header&,
+                      Ptr<const Packet>,
+                      Ipv4L3Protocol::DropReason reason,
+                      Ptr<Ipv4>,
+                      uint32_t) {
+            NS_TEST_EXPECT_MSG_EQ(reason, Ipv4L3Protocol::DROP_ROUTE_ERROR, "Wrong drop reason");
+            ++drops;
+        });
+    ipv4->TraceConnectWithoutContext("Drop", countDrop);
+
+    auto receive = [&](Ipv4Address source, Ipv4Address destination, uint8_t ttl) {
+        auto packet = Create<Packet>(20);
+        Ipv4Header header;
+        header.SetSource(source);
+        header.SetDestination(destination);
+        header.SetProtocol(iana::internetprotocolnumbers::UDP);
+        header.SetPayloadSize(packet->GetSize());
+        header.SetTtl(ttl);
+        header.EnableChecksum();
+        packet->AddHeader(header);
+        ipv4->Receive(fwDev2,
+                      packet,
+                      iana::ieee802numbers::IPV4,
+                      txDev->GetAddress(),
+                      fwDev2->GetAddress(),
+                      NetDevice::PACKET_HOST);
+    };
+
+    receive(linkLocal, Ipv4Address("10.0.0.2"), 8);
+    NS_TEST_EXPECT_MSG_EQ(drops, 1, "Should drop unicast with a link-local source");
+    receive(Ipv4Address("10.1.0.2"), linkLocal, 8);
+    NS_TEST_EXPECT_MSG_EQ(drops, 2, "Should drop unicast with a link-local destination");
+    receive(linkLocal, multicast, 8);
+    NS_TEST_EXPECT_MSG_EQ(drops, 3, "Should drop multicast with a link-local source");
+    receive(linkLocal, Ipv4Address("10.0.0.2"), 1);
+    NS_TEST_EXPECT_MSG_EQ(drops, 4, "Should drop a link-local packet regardless of TTL");
 
     Simulator::Destroy();
 }
