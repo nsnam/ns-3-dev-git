@@ -758,9 +758,15 @@ RoutingProtocol::NotifyInterfaceUp(uint32_t i)
     socket->Bind(InetSocketAddress(iface.GetBroadcast(), AODV_PORT));
     socket->SetAllowBroadcast(true);
     socket->SetIpRecvTtl(true);
+
     inserted = m_socketSubnetBroadcastAddresses.try_emplace(ifIndex, socket, iface).second;
     NS_ABORT_MSG_IF(!inserted,
                     "AODV subnet broadcast socket entry already exists for device " << ifIndex);
+    // Restart hello timer if it was cancelled when the last interface went down
+    if (m_enableHello && IsInitialized() && !m_htimer.IsRunning())
+    {
+        m_htimer.Schedule(MilliSeconds(m_uniformRandomVariable->GetInteger(0, 100)));
+    }
 
     // Add local broadcast record to the routing table
     Ptr<NetDevice> dev = m_ipv4->GetNetDevice(m_ipv4->GetInterfaceForAddress(iface.GetLocal()));
@@ -900,10 +906,16 @@ RoutingProtocol::NotifyAddAddress(uint32_t i, Ipv4InterfaceAddress address)
             socket->Bind(InetSocketAddress(iface.GetBroadcast(), AODV_PORT));
             socket->SetAllowBroadcast(true);
             socket->SetIpRecvTtl(true);
+
             inserted = m_socketSubnetBroadcastAddresses.try_emplace(ifIndex, socket, iface).second;
             NS_ABORT_MSG_IF(!inserted,
                             "AODV subnet broadcast socket entry already exists for device "
                                 << ifIndex);
+            // Restart hello timer if it was cancelled when the last address was removed
+            if (m_enableHello && IsInitialized() && !m_htimer.IsRunning())
+            {
+                m_htimer.Schedule(MilliSeconds(m_uniformRandomVariable->GetInteger(0, 100)));
+            }
 
             // Add local broadcast record to the routing table
             Ptr<NetDevice> dev =
@@ -2370,6 +2382,8 @@ RoutingProtocol::DoInitialize()
                     << ") does not match RFC 3561: NodeTraversalTime + 10ms = "
                     << expectedNextHopWait.As(Time::S));
     }
+
+    m_htimer.SetFunction(&RoutingProtocol::HelloTimerExpire, this);
 
     if (m_enableHello)
     {

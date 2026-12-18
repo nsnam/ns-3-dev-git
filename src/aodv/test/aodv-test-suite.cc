@@ -14,6 +14,8 @@
 #include "ns3/boolean.h"
 #include "ns3/internet-stack-helper.h"
 #include "ns3/ipv4-address-helper.h"
+#include "ns3/ipv4-header.h"
+#include "ns3/ipv4-l3-protocol.h"
 #include "ns3/ipv4-route.h"
 #include "ns3/ipv4.h"
 #include "ns3/node-container.h"
@@ -22,6 +24,7 @@
 #include "ns3/simple-net-device-helper.h"
 #include "ns3/simulator.h"
 #include "ns3/test.h"
+#include "ns3/udp-header.h"
 
 #include <sstream>
 
@@ -765,6 +768,113 @@ class AodvParameterValidationTestCase : public TestCase
 
 /**
  * @ingroup aodv-test
+ *
+ * @brief Verify that AODV restarts the HELLO timer after an interface goes down and comes back up.
+ */
+class AodvHelloRestartTest : public TestCase
+{
+  public:
+    AodvHelloRestartTest()
+        : TestCase("Check that HELLO timer restarts after interface down and up")
+    {
+    }
+
+    void DoRun() override
+    {
+        NodeContainer nodes;
+        nodes.Create(2);
+
+        SimpleNetDeviceHelper devHelper;
+        NetDeviceContainer devices = devHelper.Install(nodes);
+
+        AodvHelper aodv;
+        aodv.Set("EnableHello", BooleanValue(true));
+        aodv.Set("HelloInterval", TimeValue(Seconds(1)));
+
+        InternetStackHelper stack;
+        stack.SetRoutingHelper(aodv);
+        stack.Install(nodes);
+
+        Ipv4AddressHelper address;
+        address.SetBase("10.1.1.0", "255.255.255.0");
+        address.Assign(devices);
+
+        Ptr<Ipv4> ipv4 = nodes.Get(0)->GetObject<Ipv4>();
+        Ptr<Ipv4L3Protocol> l3 = nodes.Get(0)->GetObject<Ipv4L3Protocol>();
+        l3->TraceConnectWithoutContext("Tx", MakeCallback(&AodvHelloRestartTest::TxCallback, this));
+
+        Simulator::Schedule(Seconds(3.5), &Ipv4::SetDown, ipv4, 1);
+        Simulator::Schedule(Seconds(6.5), &Ipv4::SetUp, ipv4, 1);
+
+        Simulator::Stop(Seconds(12.0));
+        Simulator::Run();
+        Simulator::Destroy();
+
+        NS_TEST_EXPECT_MSG_GT(m_helloBeforeDown, 0, "Expected HELLO packets before interface down");
+        NS_TEST_EXPECT_MSG_EQ(m_helloWhileDown,
+                              0,
+                              "Expected no HELLO packets while interface is down");
+        NS_TEST_EXPECT_MSG_GT(m_helloAfterUp,
+                              0,
+                              "Expected HELLO packets after interface comes back up");
+    }
+
+  private:
+    /**
+     * Callback invoked when the IPv4 layer transmits a packet.
+     *
+     * @param packet the transmitted packet
+     * @param ipv4 the IPv4 instance
+     * @param interface the outgoing interface index
+     */
+    void TxCallback(Ptr<const Packet> packet, Ptr<Ipv4> ipv4, uint32_t interface)
+    {
+        Ptr<Packet> p = packet->Copy();
+        Ipv4Header ipHeader;
+        p->RemoveHeader(ipHeader);
+        if (ipHeader.GetProtocol() != 17 || ipHeader.GetTtl() != 1)
+        {
+            return;
+        }
+        UdpHeader udpHeader;
+        p->RemoveHeader(udpHeader);
+        if (udpHeader.GetDestinationPort() != 654)
+        {
+            return;
+        }
+        TypeHeader typeHeader(AODVTYPE_RREQ);
+        p->RemoveHeader(typeHeader);
+        if (!typeHeader.IsValid() || typeHeader.Get() != AODVTYPE_RREP)
+        {
+            return;
+        }
+        RrepHeader rrepHeader;
+        p->RemoveHeader(rrepHeader);
+        if (rrepHeader.GetHopCount() == 0 && rrepHeader.GetDst() == rrepHeader.GetOrigin())
+        {
+            Time now = Simulator::Now();
+            if (now < Seconds(3.5))
+            {
+                m_helloBeforeDown++;
+            }
+            else if (now < Seconds(6.5))
+            {
+                m_helloWhileDown++;
+            }
+            else
+            {
+                m_helloAfterUp++;
+            }
+        }
+    }
+
+    uint32_t m_helloBeforeDown{0}; ///< number of HELLO packets sent before interface down
+    uint32_t m_helloWhileDown{0};  ///< number of HELLO packets sent while interface is down
+    uint32_t m_helloAfterUp{0};    ///< number of HELLO packets sent after interface comes back up
+};
+
+/**
+ * @ingroup aodv-test
  * @brief Test that AODV route lifetimes saturate instead of overflowing int64 after
  * t=0 (fixes the int64 overflow found with sanitizers in #1417).
  */
@@ -994,6 +1104,7 @@ class AodvTestSuite : public TestSuite
         AddTestCase(new AodvRtableTest, TestCase::Duration::QUICK);
         AddTestCase(new AodvParameterValidationTestCase, TestCase::Duration::QUICK);
         AddTestCase(new AodvLifetimeOverflowTest, TestCase::Duration::QUICK);
+        AddTestCase(new AodvHelloRestartTest, TestCase::Duration::QUICK);
         AddTestCase(new AodvInterfaceDownTest, TestCase::Duration::QUICK);
     }
 } g_aodvTestSuite; ///< the test suite
