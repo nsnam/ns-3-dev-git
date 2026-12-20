@@ -57,6 +57,10 @@ class TcpOptionWinScale : public TcpOption
 
     /**
      * @brief Get the scale value (uint8_t)
+     *
+     * A received option value greater than 14 should be capped at 14 and generate
+     * a warning (@RFC{7323}, Section 2.3).
+     *
      * @return The scale value
      */
     uint8_t GetScale() const;

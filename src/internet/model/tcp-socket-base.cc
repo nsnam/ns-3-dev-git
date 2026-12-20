@@ -4524,7 +4524,8 @@ TcpSocketBase::ProcessOptionWScale(const Ptr<const TcpOption> option)
 
     if (m_sndWindShift > 14)
     {
-        NS_LOG_WARN("Possible error; m_sndWindShift exceeds 14: " << m_sndWindShift);
+        NS_LOG_WARN(
+            "Possible error; m_sndWindShift exceeds 14: " << static_cast<int>(m_sndWindShift));
         m_sndWindShift = 14;
     }
 
