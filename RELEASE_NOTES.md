@@ -62,6 +62,7 @@ but other contemporaneous versions may also work.
 - (internet) #1421 Added IPv4 documentation address recognition and reception filtering for both source and destination addresses, with warnings on local output.
 - (mesh) #682 Mesh regression tests no longer compare against reference PCAP files; they now check HWMP, peer management and FLAME behavior through trace sources.
 - (tcp) #1384 With SACK disabled, duplicate ACKs are now accounted for as a number of bytes presumed delivered, which is kept apart from the SACK scoreboard and is reduced on a partial ACK as RFC 6582 specifies.
+- (tcp) A socket accepted by a listener now keeps the `BetaLoss` and `BetaEcn` values of `TcpNewReno` instead of using zero, which had reduced the slow start threshold to two segments on every loss. This affects `TcpNewReno`, and `TcpHybla`, `TcpLedbat`, `TcpLp` and `TcpVeno` where they use the `TcpNewReno` reduction.
 - (visualizer) PyViz no longer aborts when trace sources of modules that are not built (such as LTE) are missing.
 - (visualizer) PyViz simulations no longer slow down over time: stepping now goes through `Simulator::Run()`, which stops `Time` from tracking every `Time` object.
 - (visualizer) Restarting a PyViz simulation no longer aborts when the scenario uses `Names`, and no longer frees objects the scenario created from Python.

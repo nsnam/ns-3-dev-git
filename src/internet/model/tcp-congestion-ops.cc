@@ -107,7 +107,9 @@ TcpNewReno::TcpNewReno()
 }
 
 TcpNewReno::TcpNewReno(const TcpNewReno& sock)
-    : TcpCongestionOps(sock)
+    : TcpCongestionOps(sock),
+      m_betaLoss(sock.m_betaLoss),
+      m_betaEcn(sock.m_betaEcn)
 {
     NS_LOG_FUNCTION(this);
 }
