@@ -916,15 +916,15 @@ TcpSocketBase::Send(Ptr<Packet> p, uint32_t flags)
     NS_ABORT_MSG_IF(flags, "use of flags is not supported in TcpSocketBase::Send()");
     if (m_state == ESTABLISHED || m_state == SYN_SENT || m_state == CLOSE_WAIT)
     {
+        if (m_shutdownSend)
+        {
+            m_errno = ERROR_SHUTDOWN;
+            return -1;
+        }
         // Store the packet into Tx buffer
         if (!m_txBuffer->Add(p))
         { // TxBuffer overflow, send failed
             m_errno = ERROR_MSGSIZE;
-            return -1;
-        }
-        if (m_shutdownSend)
-        {
-            m_errno = ERROR_SHUTDOWN;
             return -1;
         }
 
