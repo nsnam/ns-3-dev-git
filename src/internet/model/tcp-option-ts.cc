@@ -129,10 +129,13 @@ TcpOptionTS::ElapsedTimeFromTsValue(uint32_t echoTime)
     uint64_t now64 = (uint64_t)Simulator::Now().GetMilliSeconds();
     uint32_t now32 = now64 & 0xFFFFFFFF;
 
+    // Modulo 2^32, so that the clock wrapping between the send and the echo
+    // still gives the elapsed time; an echo from the future gives zero
+    const uint32_t elapsed = now32 - echoTime;
     Time ret;
-    if (now32 > echoTime)
+    if (elapsed > 0 && elapsed < 0x80000000U)
     {
-        ret = MilliSeconds(now32 - echoTime);
+        ret = MilliSeconds(elapsed);
     }
 
     return ret;

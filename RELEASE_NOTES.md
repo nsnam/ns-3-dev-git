@@ -65,6 +65,8 @@ but other contemporaneous versions may also work.
 - (tcp) A socket accepted by a listener now keeps the `BetaLoss` and `BetaEcn` values of `TcpNewReno` instead of using zero, which had reduced the slow start threshold to two segments on every loss. This affects `TcpNewReno`, and `TcpHybla`, `TcpLedbat`, `TcpLp` and `TcpVeno` where they use the `TcpNewReno` reduction.
 - (tcp) A received window scale option above 14 no longer triggers an assert in debug builds; it is treated as 14, as RFC 7323 specifies.
 - (tcp) `TcpSocketBase::Send()` after `ShutdownSend()` no longer adds the data it rejects to the transmission buffer.
+- (tcp) TCP timestamps are compared modulo 2^32, so that a connection keeps echoing timestamps and measuring the RTT across the wraparound of the timestamp clock (after about 49.7 days of simulated time).
+- (tcp) A listening socket no longer makes the connections it accepts ignore the timestamps of a peer whose clock starts below that of an earlier peer.
 - (visualizer) PyViz no longer aborts when trace sources of modules that are not built (such as LTE) are missing.
 - (visualizer) PyViz simulations no longer slow down over time: stepping now goes through `Simulator::Run()`, which stops `Time` from tracking every `Time` object.
 - (visualizer) Restarting a PyViz simulation no longer aborts when the scenario uses `Names`, and no longer frees objects the scenario created from Python.

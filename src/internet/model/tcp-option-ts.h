@@ -81,7 +81,10 @@ class TcpOptionTS : public TcpOption
     /**
      * @brief Estimate the Time elapsed from a TS echo value
      *
-     * The echoTime should be a value returned from NowToTsValue.
+     * The echoTime should be a value returned from NowToTsValue. The
+     * difference is taken modulo 2^32, so that it remains correct when the
+     * timestamp clock wraps around between the send and the echo. An echoTime
+     * that is not in the past returns zero.
      *
      * @param echoTime Echoed value from other side
      * @see NowToTsValue

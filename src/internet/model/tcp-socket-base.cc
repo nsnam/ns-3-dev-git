@@ -1466,6 +1466,11 @@ TcpSocketBase::DoForwardUp(Ptr<Packet> packet, const Address& fromAddress, const
         // When receiving a <SYN> or <SYN-ACK> we should adapt TS to the other end
         if (tcpHeader.HasOption(TcpOption::TS) && m_timestampEnabled)
         {
+            // The peer's timestamp clock may start anywhere in the 32-bit space,
+            // so the SYN's value replaces any earlier one rather than being
+            // compared with it
+            m_tcb->m_rcvTimestampValue =
+                DynamicCast<const TcpOptionTS>(tcpHeader.GetOption(TcpOption::TS))->GetTimestamp();
             ProcessOptionTimestamp(tcpHeader.GetOption(TcpOption::TS),
                                    tcpHeader.GetSequenceNumber());
         }
@@ -4661,9 +4666,9 @@ TcpSocketBase::ProcessOptionTimestamp(const Ptr<const TcpOption> option,
 
     Ptr<const TcpOptionTS> ts = DynamicCast<const TcpOptionTS>(option);
 
-    // This is valid only when no overflow occurs. It happens
-    // when a connection last longer than 50 days.
-    if (m_tcb->m_rcvTimestampValue > ts->GetTimestamp())
+    // Timestamps are compared modulo 2^32 (RFC 7323), so that a peer clock
+    // that wraps around is still seen as advancing
+    if (static_cast<int32_t>(ts->GetTimestamp() - m_tcb->m_rcvTimestampValue) < 0)
     {
         // Do not save a smaller timestamp (probably there is reordering)
         return;
