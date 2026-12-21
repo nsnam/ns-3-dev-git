@@ -19,6 +19,7 @@
 #include "lr-wpan-mac-header.h"
 #include "lr-wpan-phy.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/event-id.h"
 #include "ns3/sequence-number.h"
 #include "ns3/traced-callback.h"

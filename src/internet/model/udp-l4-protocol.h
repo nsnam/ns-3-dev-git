@@ -11,6 +11,7 @@
 
 #include "ip-l4-protocol.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/packet.h"
 #include "ns3/ptr.h"
 

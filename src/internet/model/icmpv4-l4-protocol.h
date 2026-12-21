@@ -12,6 +12,7 @@
 #include "icmpv4.h"
 #include "ip-l4-protocol.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/ipv4-address.h"
 
 namespace ns3

@@ -34,6 +34,7 @@
 
 #include "ns3/buffer.h"
 #include "ns3/callback.h"
+#include "ns3/deprecated.h"
 #include "ns3/event-garbage-collector.h"
 #include "ns3/icmpv4-l4-protocol.h"
 #include "ns3/ip-l4-protocol.h"

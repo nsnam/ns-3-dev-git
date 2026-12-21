@@ -16,6 +16,8 @@
 #include "lte-harq-phy.h"
 #include "lte-phy.h"
 
+#include "ns3/deprecated.h"
+
 #include <map>
 #include <set>
 

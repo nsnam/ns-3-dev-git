@@ -15,6 +15,7 @@
 #include "uan-transducer.h"
 #include "uan-tx-mode.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/device-energy-model.h"
 #include "ns3/object.h"
 

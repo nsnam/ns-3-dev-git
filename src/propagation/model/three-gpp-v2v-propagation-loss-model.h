@@ -10,7 +10,6 @@
 
 #include "three-gpp-propagation-loss-model.h"
 
-#include "ns3/deprecated.h"
 #include "ns3/mobility-model.h"
 
 #include <unordered_map>

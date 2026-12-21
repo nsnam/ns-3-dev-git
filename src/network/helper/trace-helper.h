@@ -12,6 +12,7 @@
 
 #include "ns3/assert.h"
 #include "ns3/callback.h"
+#include "ns3/deprecated.h"
 #include "ns3/iana-link-type-numbers.h"
 #include "ns3/output-stream-wrapper.h"
 #include "ns3/pcap-file-wrapper.h"

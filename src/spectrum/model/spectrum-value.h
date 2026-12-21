@@ -11,6 +11,7 @@
 
 #include "spectrum-model.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/ptr.h"
 #include "ns3/simple-ref-count.h"
 

@@ -8,6 +8,7 @@
 #ifndef IPV6_ADDRESS_GENERATOR_H
 #define IPV6_ADDRESS_GENERATOR_H
 
+#include "ns3/deprecated.h"
 #include "ns3/ipv6-address.h"
 
 namespace ns3

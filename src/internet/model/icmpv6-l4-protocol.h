@@ -15,6 +15,7 @@
 #include "ip-l4-protocol.h"
 #include "ndisc-cache.h"
 
+#include "ns3/deprecated.h"
 #include "ns3/iana-internet-protocol-numbers.h"
 #include "ns3/ipv6-address.h"
 #include "ns3/random-variable-stream.h"
