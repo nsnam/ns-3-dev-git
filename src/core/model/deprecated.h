@@ -125,11 +125,4 @@
  */
 #define NS_DEPRECATED_3_45(msg) NS_DEPRECATED("Deprecated in ns-3.45: " msg)
 
-/**
- * @ingroup deprecation
- * @def NS_DEPRECATED_3_44
- * Tag for things deprecated in version ns-3.44.
- */
-#define NS_DEPRECATED_3_44(msg) NS_DEPRECATED("Deprecated in ns-3.44: " msg)
-
 #endif /* NS3_DEPRECATED_H */

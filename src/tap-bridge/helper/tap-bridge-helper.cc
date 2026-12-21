@@ -6,7 +6,6 @@
 
 #include "tap-bridge-helper.h"
 
-#include "ns3/enum.h"
 #include "ns3/log.h"
 #include "ns3/names.h"
 #include "ns3/node.h"
@@ -21,13 +20,6 @@ TapBridgeHelper::TapBridgeHelper()
 {
     NS_LOG_FUNCTION_NOARGS();
     m_deviceFactory.SetTypeId("ns3::TapBridge");
-}
-
-TapBridgeHelper::TapBridgeHelper(Ipv4Address gateway)
-{
-    NS_LOG_FUNCTION_NOARGS();
-    m_deviceFactory.SetTypeId("ns3::TapBridge");
-    SetAttribute("Mode", EnumValue(TapBridge::CONFIGURE_LOCAL));
 }
 
 void

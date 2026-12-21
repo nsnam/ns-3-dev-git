@@ -16,7 +16,6 @@
 #include "ns3/ipv4-address.h"
 #include "ns3/ptr.h"
 
-#include <optional>
 #include <vector>
 
 namespace ns3
@@ -63,15 +62,6 @@ class UdpTraceClient : public SourceApplication
     UdpTraceClient();
     ~UdpTraceClient() override;
 
-    static constexpr uint16_t DEFAULT_PORT{100}; //!< default port
-
-    /**
-     * @brief set the remote address and port
-     * @param ip remote IP address
-     * @param port remote port
-     */
-    NS_DEPRECATED_3_44("Use SetRemote without port parameter instead")
-    void SetRemote(const Address& ip, uint16_t port);
     void SetRemote(const Address& addr) override;
 
     /**
@@ -106,24 +96,6 @@ class UdpTraceClient : public SourceApplication
     void CancelEvents() override;
 
     /**
-     * @brief Set the remote port (temporary function until deprecated attributes are removed)
-     * @param port remote port
-     */
-    void SetPort(uint16_t port);
-
-    /**
-     * @brief Get the remote port (temporary function until deprecated attributes are removed)
-     * @return the remote port
-     */
-    uint16_t GetPort() const;
-
-    /**
-     * @brief Get the remote address (temporary function until deprecated attributes are removed)
-     * @return the remote address
-     */
-    Address GetRemote() const;
-
-    /**
      * @brief Load current trace file
      */
     void LoadTrace();
@@ -156,9 +128,8 @@ class UdpTraceClient : public SourceApplication
         char frameType;      //!< Frame type (I, P or B)
     };
 
-    uint32_t m_sent{0};                 //!< Counter for sent packets
-    std::optional<uint16_t> m_peerPort; //!< Remote peer port (deprecated) // NS_DEPRECATED_3_44
-    EventId m_sendEvent;                //!< Event to send the next packet
+    uint32_t m_sent{0};  //!< Counter for sent packets
+    EventId m_sendEvent; //!< Event to send the next packet
 
     std::vector<TraceEntry> m_entries;    //!< Entries in the trace to send
     uint32_t m_currentEntry{0};           //!< Current entry index

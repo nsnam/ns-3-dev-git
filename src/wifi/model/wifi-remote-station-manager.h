@@ -216,18 +216,6 @@ class WIFI_EXPORT WifiRemoteStationManager : public Object
     void ResetState(Mac48Address address) const;
 
     /**
-     * Sets the maximum STA short retry count (SSRC).
-     *
-     * @param maxSsrc the maximum SSRC
-     */
-    void SetMaxSsrc(uint32_t maxSsrc);
-    /**
-     * Sets the maximum STA long retry count (SLRC).
-     *
-     * @param maxSlrc the maximum SLRC
-     */
-    void SetMaxSlrc(uint32_t maxSlrc);
-    /**
      * Sets the RTS threshold.
      *
      * @param threshold the RTS threshold
@@ -1731,8 +1719,6 @@ class WIFI_EXPORT WifiRemoteStationManager : public Object
     StationStates m_states; //!< States of known stations
     Stations m_stations;    //!< Information for each known stations
 
-    uint32_t m_maxSsrc;                //!< Maximum STA short retry count (SSRC)
-    uint32_t m_maxSlrc;                //!< Maximum STA long retry count (SLRC)
     uint32_t m_rtsCtsThreshold;        //!< Threshold for RTS/CTS
     Time m_rtsCtsTxDurationThresh;     //!< TX duration threshold for RTS/CTS
     uint32_t m_fragmentationThreshold; //!< Current threshold for fragmentation

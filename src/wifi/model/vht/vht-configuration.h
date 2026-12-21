@@ -9,7 +9,6 @@
 #ifndef VHT_CONFIGURATION_H
 #define VHT_CONFIGURATION_H
 
-#include "ns3/deprecated.h"
 #include "ns3/object.h"
 #include "ns3/wifi-export.h"
 #include "ns3/wifi-units.h"
@@ -39,22 +38,6 @@ class WIFI_EXPORT VhtConfiguration : public Object
      * @return the object TypeId
      */
     static TypeId GetTypeId();
-
-    /**
-     * Enable or disable 160 MHz operation support.
-     *
-     * @param enable true if 20 MHz, 40 MHz, 80 MHz and 160 MHz operation is to be supported,
-     *               false if 20 MHz, 40 MHz and 80 MHz operation is to be supported
-     */
-    NS_DEPRECATED_3_44("Set the ChannelSettings of the WifiPhy instead")
-    void Set160MHzOperationSupported(bool enable);
-
-    /**
-     * @return true if 20 MHz, 40 MHz, 80 MHz and 160 MHz operation is supported,
-     *         false if 20 MHz, 40 MHz and 80 MHz operation is supported
-     */
-    NS_DEPRECATED_3_44("Use WifiPhy::GetChannelWidth instead")
-    bool Get160MHzOperationSupported() const;
 
     using SecondaryCcaSensitivityThresholds =
         std::tuple<dBm_u, dBm_u, dBm_u>; //!< Tuple identifying CCA sensitivity thresholds for

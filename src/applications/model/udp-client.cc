@@ -11,7 +11,6 @@
 
 #include "seq-ts-header.h"
 
-#include "ns3/address-utils.h"
 #include "ns3/log.h"
 #include "ns3/nstime.h"
 #include "ns3/packet.h"
@@ -49,26 +48,6 @@ UdpClient::GetTypeId()
                           TimeValue(Seconds(1)),
                           MakeTimeAccessor(&UdpClient::m_interval),
                           MakeTimeChecker())
-            // NS_DEPRECATED_3_44
-            .AddAttribute(
-                "RemoteAddress",
-                "The destination Address of the outbound packets",
-                AddressValue(),
-                MakeAddressAccessor(
-                    // this is needed to indicate which version of the function overload to use
-                    static_cast<void (UdpClient::*)(const Address&)>(&UdpClient::SetRemote),
-                    &UdpClient::GetRemote),
-                MakeAddressChecker(),
-                TypeId::SupportLevel::DEPRECATED,
-                "Replaced by Remote in ns-3.44.")
-            // NS_DEPRECATED_3_44
-            .AddAttribute("RemotePort",
-                          "The destination port of the outbound packets",
-                          UintegerValue(UdpClient::DEFAULT_PORT),
-                          MakeUintegerAccessor(&UdpClient::SetPort, &UdpClient::GetPort),
-                          MakeUintegerChecker<uint16_t>(),
-                          TypeId::SupportLevel::DEPRECATED,
-                          "Replaced by Remote in ns-3.44.")
             .AddAttribute("PacketSize",
                           "Size of packets generated. The minimum packet size is 12 bytes which is "
                           "the size of the header carrying the sequence number and the time stamp.",
@@ -92,68 +71,6 @@ UdpClient::UdpClient()
 UdpClient::~UdpClient()
 {
     NS_LOG_FUNCTION(this);
-}
-
-void
-UdpClient::SetRemote(const Address& ip, uint16_t port)
-{
-    NS_LOG_FUNCTION(this << ip << port);
-    SetRemote(ip);
-    SetPort(port);
-}
-
-void
-UdpClient::SetRemote(const Address& addr)
-{
-    NS_LOG_FUNCTION(this << addr);
-    if (!addr.IsInvalid())
-    {
-        m_peer = addr;
-        if (m_peerPort)
-        {
-            SetPort(*m_peerPort);
-        }
-    }
-}
-
-Address
-UdpClient::GetRemote() const
-{
-    return m_peer;
-}
-
-void
-UdpClient::SetPort(uint16_t port)
-{
-    NS_LOG_FUNCTION(this << port);
-    if (m_peer.IsInvalid())
-    {
-        // save for later
-        m_peerPort = port;
-        return;
-    }
-    if (Ipv4Address::IsMatchingType(m_peer) || Ipv6Address::IsMatchingType(m_peer))
-    {
-        m_peer = addressUtils::ConvertToSocketAddress(m_peer, port);
-    }
-}
-
-uint16_t
-UdpClient::GetPort() const
-{
-    if (m_peer.IsInvalid())
-    {
-        return m_peerPort.value_or(UdpClient::DEFAULT_PORT);
-    }
-    if (InetSocketAddress::IsMatchingType(m_peer))
-    {
-        return InetSocketAddress::ConvertFrom(m_peer).GetPort();
-    }
-    else if (Inet6SocketAddress::IsMatchingType(m_peer))
-    {
-        return Inet6SocketAddress::ConvertFrom(m_peer).GetPort();
-    }
-    return UdpClient::DEFAULT_PORT;
 }
 
 void

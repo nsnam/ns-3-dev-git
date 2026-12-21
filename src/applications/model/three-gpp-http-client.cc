@@ -9,6 +9,7 @@
 
 #include "three-gpp-http-client.h"
 
+#include "three-gpp-http-server.h"
 #include "three-gpp-http-variables.h"
 
 #include "ns3/address-utils.h"
@@ -51,22 +52,6 @@ ThreeGppHttpClient::GetTypeId()
                 PointerValue(),
                 MakePointerAccessor(&ThreeGppHttpClient::m_httpVariables),
                 MakePointerChecker<ThreeGppHttpVariables>())
-            // NS_DEPRECATED_3_44
-            .AddAttribute("RemoteServerAddress",
-                          "The address of the destination server.",
-                          AddressValue(),
-                          MakeAddressAccessor(&ThreeGppHttpClient::SetRemote),
-                          MakeAddressChecker(),
-                          TypeId::SupportLevel::DEPRECATED,
-                          "Replaced by Remote in ns-3.44.")
-            // NS_DEPRECATED_3_44
-            .AddAttribute("RemoteServerPort",
-                          "The destination port of the outbound packets.",
-                          UintegerValue(80), // the default HTTP port
-                          MakeUintegerAccessor(&ThreeGppHttpClient::SetPort),
-                          MakeUintegerChecker<uint16_t>(),
-                          TypeId::SupportLevel::DEPRECATED,
-                          "Replaced by Remote in ns-3.44.")
             .AddTraceSource("RxPage",
                             "A page has been received.",
                             MakeTraceSourceAccessor(&ThreeGppHttpClient::m_rxPageTrace),
@@ -131,30 +116,14 @@ void
 ThreeGppHttpClient::SetRemote(const Address& addr)
 {
     NS_LOG_FUNCTION(this << addr);
-    if (!addr.IsInvalid())
+    // A remote address without a port is assumed to be a server on the default HTTP port
+    if (Ipv4Address::IsMatchingType(addr) || Ipv6Address::IsMatchingType(addr))
     {
-        m_peer = addr;
-        if (m_peerPort)
-        {
-            SetPort(*m_peerPort);
-        }
-    }
-}
-
-void
-ThreeGppHttpClient::SetPort(uint16_t port)
-{
-    NS_LOG_FUNCTION(this << port);
-    if (m_peer.IsInvalid())
-    {
-        // save for later
-        m_peerPort = port;
+        SourceApplication::SetRemote(
+            addressUtils::ConvertToSocketAddress(addr, ThreeGppHttpServer::HTTP_DEFAULT_PORT));
         return;
     }
-    if (Ipv4Address::IsMatchingType(m_peer) || Ipv6Address::IsMatchingType(m_peer))
-    {
-        m_peer = addressUtils::ConvertToSocketAddress(m_peer, port);
-    }
+    SourceApplication::SetRemote(addr);
 }
 
 ThreeGppHttpClient::State_t

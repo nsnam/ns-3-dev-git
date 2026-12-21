@@ -8,7 +8,6 @@
 #ifndef HE_CONFIGURATION_H
 #define HE_CONFIGURATION_H
 
-#include "ns3/deprecated.h"
 #include "ns3/nstime.h"
 #include "ns3/object.h"
 #include "ns3/wifi-export.h"
@@ -44,30 +43,6 @@ class WIFI_EXPORT HeConfiguration : public Object
      * @return the supported HE guard interval
      */
     Time GetGuardInterval() const;
-
-    /**
-     * @param bssColor the BSS color
-     */
-    NS_DEPRECATED_3_44("Set the m_bssColor member variable instead")
-    void SetBssColor(uint8_t bssColor);
-
-    /**
-     * @return the BSS color
-     */
-    NS_DEPRECATED_3_44("Get the m_bssColor member variable instead")
-    uint8_t GetBssColor() const;
-
-    /**
-     * @param maxTbPpduDelay the maximum TB PPDU delay
-     */
-    NS_DEPRECATED_3_44("Set the m_maxTbPpduDelay member variable instead")
-    void SetMaxTbPpduDelay(Time maxTbPpduDelay);
-
-    /**
-     * @return the maximum TB PPDU delay
-     */
-    NS_DEPRECATED_3_44("Get the m_maxTbPpduDelay member variable instead")
-    Time GetMaxTbPpduDelay() const;
 
     uint8_t m_bssColor;    //!< BSS color
     Time m_maxTbPpduDelay; //!< Max TB PPDU delay

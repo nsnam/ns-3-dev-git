@@ -180,29 +180,4 @@ HeConfiguration::GetGuardInterval() const
     return m_guardInterval;
 }
 
-void
-HeConfiguration::SetBssColor(uint8_t bssColor)
-{
-    NS_LOG_FUNCTION(this << +bssColor);
-    m_bssColor = bssColor;
-}
-
-uint8_t
-HeConfiguration::GetBssColor() const
-{
-    return m_bssColor;
-}
-
-Time
-HeConfiguration::GetMaxTbPpduDelay() const
-{
-    return m_maxTbPpduDelay;
-}
-
-void
-HeConfiguration::SetMaxTbPpduDelay(Time maxTbPpduDelay)
-{
-    m_maxTbPpduDelay = maxTbPpduDelay;
-}
-
 } // namespace ns3

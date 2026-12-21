@@ -3302,14 +3302,6 @@ LteUeRrc::ResetRlfParams()
     m_cphySapProvider.at(0)->ResetRlfParams();
 }
 
-const std::string
-LteUeRrc::ToString(LteUeRrc::State s)
-{
-    std::ostringstream ss;
-    ss << s;
-    return ss.str();
-}
-
 std::ostream&
 operator<<(std::ostream& os, LteUeRrc::State state)
 {

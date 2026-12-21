@@ -34,17 +34,6 @@ class TapBridgeHelper
     TapBridgeHelper();
 
     /**
-     * Construct a TapBridgeHelper to make life easier for people wanting to
-     * have their simulations interact with Linux tap devices and processes
-     * on the Linux host.
-     *
-     * @param gateway An Ipv4Address to be used as the default gateway for
-     * the created bridges,
-     */
-    NS_DEPRECATED_3_44("Use TapBridgeHelper()")
-    TapBridgeHelper(Ipv4Address gateway);
-
-    /**
      * Set an attribute in the underlying TapBridge net device when these
      * devices are automatically created.
      *

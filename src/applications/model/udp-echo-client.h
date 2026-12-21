@@ -10,13 +10,10 @@
 #include "seq-ts-echo-header.h"
 #include "source-application.h"
 
-#include "ns3/deprecated.h"
 #include "ns3/event-id.h"
 #include "ns3/ipv4-address.h"
 #include "ns3/ptr.h"
 #include "ns3/traced-callback.h"
-
-#include <optional>
 
 namespace ns3
 {
@@ -42,8 +39,6 @@ class UdpEchoClient : public SourceApplication
     UdpEchoClient();
     ~UdpEchoClient() override;
 
-    static constexpr uint16_t DEFAULT_PORT{0}; //!< default port
-
     /**
      * TracedCallback signature for a reception with addresses and SeqTsEchoHeader
      *
@@ -56,15 +51,6 @@ class UdpEchoClient : public SourceApplication
                                       const Address& from,
                                       const Address& to,
                                       const SeqTsEchoHeader& header);
-
-    /**
-     * @brief set the remote address and port
-     * @param ip remote IP address
-     * @param port remote port
-     */
-    NS_DEPRECATED_3_44("Use SetRemote without port parameter instead")
-    void SetRemote(const Address& ip, uint16_t port);
-    void SetRemote(const Address& addr) override;
 
     /**
      * Set the data size of the packet (the number of bytes that are sent as data
@@ -140,24 +126,6 @@ class UdpEchoClient : public SourceApplication
     void CancelEvents() override;
 
     /**
-     * @brief Set the remote port (temporary function until deprecated attributes are removed)
-     * @param port remote port
-     */
-    void SetPort(uint16_t port);
-
-    /**
-     * @brief Get the remote port (temporary function until deprecated attributes are removed)
-     * @return the remote port
-     */
-    uint16_t GetPort() const;
-
-    /**
-     * @brief Get the remote address (temporary function until deprecated attributes are removed)
-     * @return the remote address
-     */
-    Address GetRemote() const;
-
-    /**
      * @brief Schedule the next packet transmission
      * @param dt time interval between packets.
      */
@@ -183,9 +151,8 @@ class UdpEchoClient : public SourceApplication
     uint32_t m_dataSize{0};   //!< packet payload size (must be equal to m_size)
     uint8_t* m_data{nullptr}; //!< packet payload data
 
-    uint32_t m_sent{0};                 //!< Counter for sent packets
-    std::optional<uint16_t> m_peerPort; //!< Remote peer port (deprecated) // NS_DEPRECATED_3_44
-    EventId m_sendEvent;                //!< Event to send the next packet
+    uint32_t m_sent{0};  //!< Counter for sent packets
+    EventId m_sendEvent; //!< Event to send the next packet
 
     bool m_enableSeqTsEchoHeader{false}; //!< Enable or disable use of SeqTsEchoHeader
 

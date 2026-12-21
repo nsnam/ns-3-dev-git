@@ -21,7 +21,6 @@
 #include "ns3/traced-callback.h"
 
 #include <map>
-#include <optional>
 #include <ostream>
 
 namespace ns3
@@ -257,11 +256,6 @@ class ThreeGppHttpServer : public SinkApplication
 
     /// The `Variables` attribute.
     Ptr<ThreeGppHttpVariables> m_httpVariables;
-    /// The `LocalPort` attribute.
-    /// Note: this is a trick needed because we have 2 ports attributes, Port and LocalPort, where
-    /// the latter is deprecated and hence this will actually go away once we can remove deprecated
-    /// attributes and code.
-    std::optional<uint16_t> m_optPort;
     /// The `Tos` attribute.
     uint8_t m_tos;
     /// The `Mtu` attribute.

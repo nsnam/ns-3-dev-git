@@ -84,13 +84,6 @@ TapBridge::GetTypeId()
                           StringValue(""),
                           MakeStringAccessor(&TapBridge::m_tapDeviceName),
                           MakeStringChecker())
-            .AddAttribute("Gateway",
-                          "The IP address of the default gateway to assign to the host machine, "
-                          "when in ConfigureLocal mode.",
-                          Ipv4AddressValue("255.255.255.255"),
-                          MakeIpv4AddressAccessor(&TapBridge::m_tapGateway),
-                          MakeIpv4AddressChecker(),
-                          TypeId::SupportLevel::OBSOLETE)
             .AddAttribute(
                 "IpAddress",
                 "The IP address to assign to the tap device, when in ConfigureLocal mode.  "

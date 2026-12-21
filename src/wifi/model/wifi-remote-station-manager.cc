@@ -46,26 +46,6 @@ WifiRemoteStationManager::GetTypeId()
         TypeId("ns3::WifiRemoteStationManager")
             .SetParent<Object>()
             .SetGroupName("Wifi")
-            // NS_DEPRECATED_3_44
-            .AddAttribute("MaxSsrc",
-                          "The maximum number of retransmission attempts for any packet with size "
-                          "<= RtsCtsThreshold. "
-                          "This value will not have any effect on some rate control algorithms.",
-                          UintegerValue(7),
-                          MakeUintegerAccessor(&WifiRemoteStationManager::SetMaxSsrc),
-                          MakeUintegerChecker<uint32_t>(),
-                          TypeId::SupportLevel::OBSOLETE,
-                          "Use WifiMac::FrameRetryLimit instead")
-            // NS_DEPRECATED_3_44
-            .AddAttribute("MaxSlrc",
-                          "The maximum number of retransmission attempts for any packet with size "
-                          "> RtsCtsThreshold. "
-                          "This value will not have any effect on some rate control algorithms.",
-                          UintegerValue(4),
-                          MakeUintegerAccessor(&WifiRemoteStationManager::SetMaxSlrc),
-                          MakeUintegerChecker<uint32_t>(),
-                          TypeId::SupportLevel::OBSOLETE,
-                          "Use WifiMac::FrameRetryLimit instead")
             .AddAttribute(
                 "IncrementRetryCountUnderBa",
                 "The 802.11-2020 standard states that the retry count for frames that are part of "
@@ -214,20 +194,6 @@ WifiRemoteStationManager::AssignStreams(int64_t stream)
 {
     NS_LOG_FUNCTION(this << stream);
     return 0;
-}
-
-void
-WifiRemoteStationManager::SetMaxSsrc(uint32_t maxSsrc)
-{
-    NS_LOG_FUNCTION(this << maxSsrc);
-    m_maxSsrc = maxSsrc;
-}
-
-void
-WifiRemoteStationManager::SetMaxSlrc(uint32_t maxSlrc)
-{
-    NS_LOG_FUNCTION(this << maxSlrc);
-    m_maxSlrc = maxSlrc;
 }
 
 void

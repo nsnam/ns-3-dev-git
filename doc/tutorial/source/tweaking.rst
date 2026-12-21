@@ -142,11 +142,7 @@ the following output:
 .. sourcecode:: bash
 
   UdpEchoClientApplication:UdpEchoClient(0xadac39f80)
-  UdpEchoClientApplication:SetRemote(0xadac39f80, 00-00:00)
-  UdpEchoClientApplication:SetPort(0xadac39f80, 0)
   UdpEchoClientApplication:SetDataSize(0xadac39f80, 1024)
-  UdpEchoClientApplication:SetRemote(0xadac39f80, 03-06-0a:01:01:02:09:00)
-  UdpEchoClientApplication:SetPort(0xadac39f80, 0)
   UdpEchoClientApplication:CancelEvents(0xadac39f80)
   UdpEchoClientApplication:DoStartApplication(0xadac39f80)
   UdpEchoClientApplication:ScheduleTransmit(0xadac39f80, +0ns)
@@ -170,22 +166,12 @@ logging  functionality.  The decision regarding how much information is logged
 is left to the individual model developer.  In the case of the echo
 applications, a good deal of log output is available.
 
-Some of the first lines are worth a closer look.  When an |ns3| object
-is created, each of its attributes is set, either to its default value or
-to a value provided by a helper, and an attribute that is backed by a
-setter method causes that method to run (and to log, if it has an
-``NS_LOG_FUNCTION`` statement).  The first ``SetRemote`` and ``SetPort``
-calls come from the default values of two deprecated attributes
-(``RemoteAddress`` and ``RemotePort``) that the client still supports;
-``00-00:00`` is how an empty ``Address`` is printed.  The second
-``SetRemote`` call sets the ``Remote`` attribute to the value provided by
-the ``UdpEchoClientHelper``.  The printed address
-``03-06-0a:01:01:02:09:00`` is an address type number, a length of six
-bytes, and the bytes themselves:  the IPv4 address 10.1.1.2 (``0a:01:01:02``)
-followed by port 9, least significant byte first (``09:00``).  The
-``SetPort(..., 0)`` that follows does not change the port, which is
-already part of that address, as the later "``client sent 1024 bytes to
-10.1.1.2 port 9``" message confirms.
+Note that ``SetDataSize`` is logged even though ``myfirst.cc`` does not call
+it directly.  When an |ns3| object is created, each of its attributes is set,
+either to its default value or to a value provided by a helper, and an
+attribute that is backed by a setter method causes that method to run.  Here,
+the ``PacketSize`` attribute is set to the value of 1024 configured in the
+script.
 
 You can now see a log of the function calls that were made to the application.
 If you look closely you will notice a single colon between the string
@@ -219,11 +205,7 @@ name.
 .. sourcecode:: bash
 
   UdpEchoClientApplication:UdpEchoClient(0x942d24c40)
-  UdpEchoClientApplication:SetRemote(0x942d24c40, 00-00:00)
-  UdpEchoClientApplication:SetPort(0x942d24c40, 0)
   UdpEchoClientApplication:SetDataSize(0x942d24c40, 1024)
-  UdpEchoClientApplication:SetRemote(0x942d24c40, 03-06-0a:01:01:02:09:00)
-  UdpEchoClientApplication:SetPort(0x942d24c40, 0)
   UdpEchoClientApplication:CancelEvents(0x942d24c40)
   UdpEchoClientApplication:DoStartApplication(0x942d24c40)
   UdpEchoClientApplication:ScheduleTransmit(0x942d24c40, +0ns)
@@ -265,11 +247,7 @@ in debugging problems.
 
   UdpEchoServerApplication:UdpEchoServer(0xbf3168000)
   UdpEchoClientApplication:UdpEchoClient(0xbf3085f80)
-  UdpEchoClientApplication:SetRemote(0xbf3085f80, 00-00:00)
-  UdpEchoClientApplication:SetPort(0xbf3085f80, 0)
   UdpEchoClientApplication:SetDataSize(0xbf3085f80, 1024)
-  UdpEchoClientApplication:SetRemote(0xbf3085f80, 03-06-0a:01:01:02:09:00)
-  UdpEchoClientApplication:SetPort(0xbf3085f80, 0)
   UdpEchoServerApplication:DoStartApplication(0xbf3168000)
   UdpEchoClientApplication:CancelEvents(0xbf3085f80)
   UdpEchoClientApplication:DoStartApplication(0xbf3085f80)
@@ -302,11 +280,7 @@ you should see the following output:
 
   +0.000000000s UdpEchoServerApplication:UdpEchoServer(0x9fb12c000)
   +0.000000000s UdpEchoClientApplication:UdpEchoClient(0x9fb03df80)
-  +0.000000000s UdpEchoClientApplication:SetRemote(0x9fb03df80, 00-00:00)
-  +0.000000000s UdpEchoClientApplication:SetPort(0x9fb03df80, 0)
   +0.000000000s UdpEchoClientApplication:SetDataSize(0x9fb03df80, 1024)
-  +0.000000000s UdpEchoClientApplication:SetRemote(0x9fb03df80, 03-06-0a:01:01:02:09:00)
-  +0.000000000s UdpEchoClientApplication:SetPort(0x9fb03df80, 0)
   +1.000000000s UdpEchoServerApplication:DoStartApplication(0x9fb12c000)
   +2.000000000s UdpEchoClientApplication:CancelEvents(0x9fb03df80)
   +2.000000000s UdpEchoClientApplication:DoStartApplication(0x9fb03df80)

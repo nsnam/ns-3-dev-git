@@ -57,23 +57,6 @@ ThreeGppHttpServer::GetTypeId()
                           PointerValue(),
                           MakePointerAccessor(&ThreeGppHttpServer::m_httpVariables),
                           MakePointerChecker<ThreeGppHttpVariables>())
-            // NS_DEPRECATED_3_44
-            .AddAttribute("LocalAddress",
-                          "The local address of the server, "
-                          "i.e., the address on which to bind the Rx socket.",
-                          AddressValue(),
-                          MakeAddressAccessor(&ThreeGppHttpServer::SetLocal),
-                          MakeAddressChecker(),
-                          TypeId::SupportLevel::DEPRECATED,
-                          "Replaced by Local in ns-3.44.")
-            // NS_DEPRECATED_3_44
-            .AddAttribute("LocalPort",
-                          "Port on which the application listen for incoming packets.",
-                          UintegerValue(80), // the default HTTP port
-                          MakeUintegerAccessor(&ThreeGppHttpServer::SetPort),
-                          MakeUintegerChecker<uint16_t>(),
-                          TypeId::SupportLevel::DEPRECATED,
-                          "Replaced by Port in ns-3.44.")
             .AddAttribute("Tos",
                           "The Type of Service used to send packets. "
                           "All 8 bits of the TOS byte are set (including ECN bits).",
@@ -129,9 +112,9 @@ ThreeGppHttpServer::SetLocal(const Address& addr)
     if (!addr.IsInvalid())
     {
         m_local = addr;
-        if (m_optPort)
+        if (Ipv4Address::IsMatchingType(m_local) || Ipv6Address::IsMatchingType(m_local))
         {
-            SetPort(*m_optPort);
+            m_local = addressUtils::ConvertToSocketAddress(m_local, m_port);
         }
     }
 }
@@ -143,12 +126,6 @@ ThreeGppHttpServer::SetPort(uint32_t port)
     if (port != INVALID_PORT)
     {
         m_port = port;
-    }
-    if (m_local.IsInvalid())
-    {
-        // save for later
-        m_optPort = m_port;
-        return;
     }
     if (Ipv4Address::IsMatchingType(m_local) || Ipv6Address::IsMatchingType(m_local))
     {

@@ -15,9 +15,6 @@ using namespace ns3;
 
 NS_LOG_COMPONENT_DEFINE("DataCalculator");
 
-// NS_DEPRECATED_3_44
-const double ns3::NaN = std::nan("");
-
 //--------------------------------------------------------------
 //----------------------------------------------
 DataCalculator::DataCalculator()

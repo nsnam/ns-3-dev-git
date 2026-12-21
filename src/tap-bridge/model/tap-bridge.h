@@ -399,11 +399,6 @@ class TapBridge : public NetDevice
     std::string m_tapDeviceName;
 
     /**
-     * The IP address to use as the device default gateway on the host.
-     */
-    Ipv4Address m_tapGateway; // NS_DEPRECATED_3_44
-
-    /**
      * The IP address to use as the device IP on the host.
      */
     Ipv4Address m_tapIp;

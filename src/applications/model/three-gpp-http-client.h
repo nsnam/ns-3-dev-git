@@ -16,8 +16,6 @@
 #include "ns3/address.h"
 #include "ns3/traced-callback.h"
 
-#include <optional>
-
 namespace ns3
 {
 
@@ -182,12 +180,6 @@ class ThreeGppHttpClient : public SourceApplication
     void DoConnectionFailed(Ptr<Socket> socket) override;
     void CancelEvents() override;
 
-    /**
-     * @brief set the remote port (temporary function until deprecated attributes are removed)
-     * @param port remote port
-     */
-    void SetPort(uint16_t port);
-
     // SOCKET CALLBACK METHODS
     /**
      * Invoked when connection between #m_socket and the web sever is terminated.
@@ -212,7 +204,7 @@ class ThreeGppHttpClient : public SourceApplication
 
     /**
      * Initialize #m_socket to connect to the destination web server at
-     * #m_peer and #m_peerPort and set up callbacks to
+     * #m_peer and set up callbacks to
      * listen to its event. Invoked upon the start of the application.
      */
     void OpenConnection();
@@ -360,8 +352,6 @@ class ThreeGppHttpClient : public SourceApplication
 
     /// The `Variables` attribute.
     Ptr<ThreeGppHttpVariables> m_httpVariables;
-    /// The `RemoteServerPort` attribute.
-    std::optional<uint16_t> m_peerPort;
 
     // TRACE SOURCES
 

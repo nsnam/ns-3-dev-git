@@ -22,7 +22,6 @@
 #include "lte-ue-cmac-sap.h"
 #include "lte-ue-cphy-sap.h"
 
-#include "ns3/deprecated.h"
 #include "ns3/lte-export.h"
 #include "ns3/object.h"
 #include "ns3/packet.h"
@@ -291,13 +290,6 @@ class LteUeRrc : public Object
      * @param val true if RLC SM is to be used, false if RLC UM/AM are to be used
      */
     void SetUseRlcSm(bool val);
-
-    /**
-     * @param s The UE RRC state.
-     * @return The string representation of the given state.
-     */
-    NS_DEPRECATED_3_44("Use operator<< instead")
-    static const std::string ToString(LteUeRrc::State s);
 
     /**
      * TracedCallback signature for imsi, cellId and rnti events.

@@ -124,11 +124,10 @@ LteAggregationThroughputScaleTestCase::GetThroughput(uint8_t numberOfComponentCa
     apps.Add(sink);
 
     auto client = CreateObject<UdpClient>();
-    client->SetAttribute("RemotePort", UintegerValue(port));
     client->SetAttribute("MaxPackets", UintegerValue(1000000));
     client->SetAttribute("Interval", TimeValue(Seconds(0.0001)));
     client->SetAttribute("PacketSize", UintegerValue(1000));
-    client->SetAttribute("RemoteAddress", AddressValue(ueIpIface.GetAddress(0)));
+    client->SetAttribute("Remote", AddressValue(InetSocketAddress(ueIpIface.GetAddress(0), port)));
     pgwNode->AddApplication(client);
 
     apps.Add(client);
