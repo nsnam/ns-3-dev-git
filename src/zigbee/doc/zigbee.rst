@@ -61,6 +61,8 @@ The NWK has the following limitations:
 - Address duplication detection is not supported.
 - Beacon mode is not througly tested.
 - Route Maintenance is not supported.
+- NLME-SET and NLME-RESET primitives are not implemented yet.
+- NLME-GET primitive support is limited to a few NIB attributes.
 
 
 The APS has the following limitations:
@@ -98,6 +100,7 @@ The following is a list of NWK primitives supported:
 - ``NLME-DIRECT-JOIN`` (Request, Confirm)
 - ``NLME-START-ROUTER`` (Request, Confirm)
 - ``NLDE-DATA`` (Request, Confirm, Indication)
+- ``NLME-GET`` (Request, Confirm)
 
 For details on how to use these primitives, please consult the Zigbee Pro specification.
 
@@ -534,7 +537,7 @@ is used to establish a Zigbee stack on top of these devices::
 
     // Install a zigbee stack on a set of devices using the helper
     ZigbeeHelper zigbee;
-    zigbee.SetNwkLayerOnly(); // Activate if you wish to have only the NWK layer in the stack
+    zigbee.SetLayers(NWK_ONLY); // Activate if you wish to have only the NWK layer active in the stack
     ZigbeeStackContainer zigbeeStackContainer = zigbee.Install(lrwpanDevices);
     // ...  ...
     // Call to NWK primitives contained in the NWK layer in the Zigbee stack.

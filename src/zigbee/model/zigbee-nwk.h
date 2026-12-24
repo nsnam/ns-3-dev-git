@@ -266,6 +266,45 @@ enum NetworkStatusCode : std::uint8_t
 };
 
 /**
+ * @ingroup Zigbee
+ *
+ * Zigbee Specification 3.5.2, NWK Information Base (NIB) Attribute Identifiers Table 3-58
+ * Note: Attribute identifiers use standardized values.
+ */
+enum NwkNibAttributeIdentifier
+{
+    nwkRouteTable = 0x8b,            //!< The current set of routing table entries in the device.
+    nwkCapabilityInformation = 0x8f, //!< This field shall contain the device capability
+                                     //!< information established at the network joining time.
+    nwkAddrAlloc = 0x90,      //!< A value that determines the method used to assign addresses.
+    nwkNetworkAddress = 0x96, //!< The 16-bit address that the device uses to communicate
+                              //!< with the PAN.
+    nwkStackProfile = 0x97,  //!< The identifier of the ZigBee stack profile in use for this device.
+    nwkExtendedPanId = 0x9a, //!< The extended PAN Identifier for the PAN of
+                             //!< which the device is member.
+    nwkIeeeAddress = 0xae,   //!< The IEEE address of the local device (EUI-64).
+    unsupported = 255
+    // TODO: complete other NWK nib attributes
+};
+
+/**
+ * @ingroup Zigbee
+ *
+ * Zigbee Specification 3.5.2, NWK Information Base (NIB) Attribute Identifiers, Table 3-58
+ */
+struct NwkNibAttributes : public SimpleRefCount<NwkNibAttributes>
+{
+    RoutingTable nwkRouteTable; //!< The current set of route entries in this device.
+    CapabilityInformation nwkCapabilityInformation; //!< The capability information of the device.
+    AddrAllocMethod nwkAddrAlloc;   //!< The address allocation method used to assign addresses.
+    Mac16Address nwkNetworkAddress; //!< The 16-bit address that the device use to communicate.
+    StackProfile nwkStackProfile;   //!< The ID of the Zigbee stack profile in use for this device.
+    uint64_t nwkExtendedPanId{0};   //!< The extended PAN Identifier.
+    Mac64Address nwkIeeeAddress;    //!< The 64-bit address that the device use to communicate
+    // TODO: complete other Nwk nib attributes
+};
+
+/**
  *  @ingroup Zigbee
  *
  *  Channel List Structure. See Zigbee Specification 3.2.2.2.1
@@ -681,6 +720,16 @@ class ZigbeeNwk : public Object
     using NlmeStartRouterConfirmCallback = Callback<void, NlmeStartRouterConfirmParams>;
 
     /**
+     * @ingroup Zigbee
+     *
+     * This callback is called after a NlmeGetRequest has been called from
+     * the higher layer to get a NIB. It returns a status of the outcome of the
+     * write attempt.
+     */
+    using NlmeGetConfirmCallback =
+        Callback<void, NwkStatus, NwkNibAttributeIdentifier, Ptr<NwkNibAttributes>>;
+
+    /**
      * Set the underlying MAC to use in this Zigbee NWK
      *
      * @param mac The pointer to the underlying LrWpan MAC to set to this Zigbee NWK
@@ -946,6 +995,15 @@ class ZigbeeNwk : public Object
     void NlmeStartRouterRequest(NlmeStartRouterRequestParams params);
 
     /**
+     * Zigbee Specification r22.1.0, section 3.2.2.28
+     * NLME-GET.request
+     * Request information about a given NIB attribute.
+     *
+     * @param id the attribute identifier
+     */
+    void NlmeGetRequest(NwkNibAttributeIdentifier id);
+
+    /**
      *  Get a remote device nwkAddress (16-bit) by providing its nwkIeeeAddress (64-bit).
      *  In essence, the device nwkAddressMap NIB is consulted for a corresponding
      *  previously registered nwkAddress.
@@ -1069,6 +1127,14 @@ class ZigbeeNwk : public Object
      *  @param c the NlmeStartRouterConfirm callback
      */
     void SetNlmeStartRouterConfirmCallback(NlmeStartRouterConfirmCallback c);
+
+    /**
+     * Set the callback for the confirmation of an attempt to read an attribute.
+     * The callback implements NLME-GET.confirm
+     *
+     * @param c the callback
+     */
+    void SetNlmeGetConfirmCallback(NlmeGetConfirmCallback c);
 
     /**
      *  Assign a fixed random variable stream number to the random variables
@@ -1222,6 +1288,13 @@ class ZigbeeNwk : public Object
      *  See Zigbee specification r22.1.0, section 3.2.2.10
      */
     NlmeStartRouterConfirmCallback m_nlmeStartRouterConfirmCallback;
+
+    /**
+     * This callback is used to report the result of an attribute read request
+     * to the upper layers.
+     * See Zigbee specification r22.1.0, section 3.2.2.29
+     */
+    NlmeGetConfirmCallback m_nlmeGetConfirmCallback;
 
     /**
      *  The parameters used during a NLME-NETWORK-FORMATION.request. These parameters

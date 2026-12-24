@@ -216,6 +216,8 @@ ZigbeeNwk::DoDispose()
         MakeNullCallback<void, NlmeNetworkFormationConfirmParams>();
     m_nlmeRouteDiscoveryConfirmCallback = MakeNullCallback<void, NlmeRouteDiscoveryConfirmParams>();
     m_nlmeStartRouterConfirmCallback = MakeNullCallback<void, NlmeStartRouterConfirmParams>();
+    m_nlmeGetConfirmCallback =
+        MakeNullCallback<void, NwkStatus, NwkNibAttributeIdentifier, Ptr<NwkNibAttributes>>();
 
     m_nldeDataConfirmCallback = MakeNullCallback<void, NldeDataConfirmParams>();
     m_nldeDataIndicationCallback = MakeNullCallback<void, NldeDataIndicationParams, Ptr<Packet>>();
@@ -2965,6 +2967,46 @@ ZigbeeNwk::NlmeStartRouterRequest(NlmeStartRouterRequestParams params)
     }
 }
 
+void
+ZigbeeNwk::NlmeGetRequest(NwkNibAttributeIdentifier id)
+{
+    NwkStatus status = NwkStatus::SUCCESS;
+    Ptr<NwkNibAttributes> attributes = Create<NwkNibAttributes>();
+
+    switch (id)
+    {
+    case nwkRouteTable:
+        attributes->nwkRouteTable = m_nwkRoutingTable;
+        break;
+    case nwkCapabilityInformation:
+        attributes->nwkCapabilityInformation.SetCapability(m_nwkCapabilityInformation);
+        break;
+    case nwkAddrAlloc:
+        attributes->nwkAddrAlloc = m_nwkAddrAlloc;
+        break;
+    case nwkNetworkAddress:
+        attributes->nwkNetworkAddress = m_nwkNetworkAddress;
+        break;
+    case nwkStackProfile:
+        attributes->nwkStackProfile = m_nwkStackProfile;
+        break;
+    case nwkExtendedPanId:
+        attributes->nwkExtendedPanId = m_nwkExtendedPanId;
+        break;
+    case nwkIeeeAddress:
+        attributes->nwkIeeeAddress = m_nwkIeeeAddress;
+        break;
+    default:
+        status = NwkStatus::UNSUPPORTED_ATTRIBUTE;
+        break;
+    }
+
+    if (!m_nlmeGetConfirmCallback.IsNull())
+    {
+        m_nlmeGetConfirmCallback(status, id, attributes);
+    }
+}
+
 bool
 ZigbeeNwk::GetNwkAddrByIeeeAddr(Mac64Address ieeeAddr, Mac16Address& nwkAddr)
 {
@@ -3035,6 +3077,12 @@ void
 ZigbeeNwk::SetNlmeStartRouterConfirmCallback(NlmeStartRouterConfirmCallback c)
 {
     m_nlmeStartRouterConfirmCallback = c;
+}
+
+void
+ZigbeeNwk::SetNlmeGetConfirmCallback(NlmeGetConfirmCallback c)
+{
+    m_nlmeGetConfirmCallback = c;
 }
 
 void
